@@ -19,6 +19,13 @@ Window::Window(CpuHeapAllocator* pAllocator)
 	}
 
 	m_pWindowImpl = m_pAllocator->NewObject<WindowImpl>();
+	if (!m_pWindowImpl)
+	{
+		DebugLogError(
+			"{}: WindowImpl allocation failed",
+			__FUNCTION__
+		);
+	}
 }
 
 Window::~Window()

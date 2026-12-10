@@ -566,6 +566,12 @@ floats, then truncate them to `u64`. Do not give negative values (UB for floats,
 
 ---
 
-## 12. Known issues
+## 12. Git
+- Do not run git commands without approval from the user. This includes read-only commands, for example `git status` and `git diff`.
+- The user does all git work, unless the user approves a specific action.
+
+---
+
+## 13. Known issues
 None open. If you find a bug or a deviation from this guide and do not fix it, list it here.
 Then other persons do not copy it.

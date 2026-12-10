@@ -75,6 +75,11 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 	{
 		m_pCpuHeapImpl->Release();
 
+		DebugLogError(
+			"{}: Allocator creation failed, heap memory released",
+			__FUNCTION__
+		);
+
 		return false;
 	}
 
@@ -130,6 +135,12 @@ b8 CpuHeap::CreateAllocator(const AllocatorType allocatorType)
 	if (!pAllocator->Initialize(this))
 	{
 		delete pAllocator;
+
+		DebugLogError(
+			"{}: {} initialization failed",
+			__FUNCTION__,
+			pAllocatorName
+		);
 
 		return false;
 	}

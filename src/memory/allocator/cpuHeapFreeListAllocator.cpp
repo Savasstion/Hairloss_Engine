@@ -63,6 +63,11 @@ b8 CpuHeapFreeListAllocator::Initialize(CpuHeap* pCpuHeap)
 	{
 		m_pCpuHeap = nullptr;
 
+		DebugLogError(
+			"{}: FreeListMemoryResource initialization failed",
+			__FUNCTION__
+		);
+
 		return false;
 	}
 

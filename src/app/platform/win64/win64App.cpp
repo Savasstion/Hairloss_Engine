@@ -14,7 +14,15 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 	*ppAppState = pState;
 
 	if (!SDL_Init(SDL_INIT_VIDEO))
+	{
+		DebugLogError(
+			"{}: SDL_Init failed: {}",
+			__FUNCTION__,
+			SDL_GetError()
+		);
+
 		return SDL_APP_FAILURE;
+	}
 
 	// App heap creation
 	CpuHeap& appHeap = pState->m_appHeap;
@@ -52,7 +60,15 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 	SDL_Window* pSdlWindow = static_cast<SDL_Window*>(pAppWindow->GetNativeWindowHandle());
 	pState->m_pRenderer = SDL_CreateRenderer(pSdlWindow, nullptr);
 	if (!pState->m_pRenderer)
+	{
+		DebugLogError(
+			"{}: SDL_CreateRenderer failed: {}",
+			__FUNCTION__,
+			SDL_GetError()
+		);
+
 		return SDL_APP_FAILURE;
+	}
 
 	DebugLog(
 		"{}: App initialization is successful",
