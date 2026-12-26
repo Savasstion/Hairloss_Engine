@@ -12,18 +12,18 @@
 </head>
 <body>
 <header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 13 of 14 · Later phases</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 13 of 14</div><h1>Job mutex</h1><p class="lead">A JobMutex protects a long section in jobs. If a different job holds it, the fiber waits on a wait list, and the worker runs other jobs. This is phase 5 of the roadmap. The code is planned and tested, but phases 1 to 4 come first.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell when to use a JobMutex and when to use an AdaptiveLock</li><li>follow LockJobMutex in a job, step by step</li><li>tell why UnlockJobMutex gives the mutex directly to the next fiber</li><li>tell how a thread outside the job system waits for a job mutex</li></ul></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 13 of 14</div><h1>Job mutex</h1><p class="lead">A JobMutex protects a long section in jobs. If a different job holds it, the fiber waits on a wait list, and the worker runs other jobs. This is phase 5 of the roadmap. The code is planned. It ran in the Linux test build, but it has one open problem: the deadlock check.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell when to use a JobMutex and when to use an AdaptiveLock</li><li>follow LockJobMutex in a job, step by step</li><li>tell why UnlockJobMutex gives the mutex directly to the next fiber</li><li>tell how a thread outside the job system waits for a job mutex</li></ul></div></div></div>
 <main>
 <section id="why">
 	<div class="wrap">
 		<h2>Why a second lock</h2>
-		<p>Until now, the plan has one lock: the <code>AdaptiveLock</code> of the <a href="../sync/index.html">sync module</a>. It is good for short sections, such as a push to a queue. For a long section, it has two problems:</p>
+		<p>The engine has one lock now: the <code>AdaptiveLock</code> of the <a href="../sync/index.html">sync module</a>. It is good for short sections, such as a push to a queue. For a long section, it has two problems:</p>
 		<ul>
 			<li>A job that waits for it spins, then blocks its worker thread in the OS. While the worker is blocked, its core runs no jobs.</li>
 			<li>A job must not call <code>WaitForCounter</code> while it holds it (chapter 11). If the fiber stops with the lock held, other workers wait for a fiber that cannot continue.</li>
 		</ul>
 		<p>Some work must hold a lock for a long time. An example is a cache that a job fills, and the fill needs a child job. A <code>JobMutex</code> lets the jobs that wait for it stop as fibers, the same as a wait on a counter. The worker of each such job takes the next job. Naughty Dog uses the same idea in its job system (GDC 2015).</p>
-		<p class="note"><b>Example only.</b> This code is not part of the plan. Do not implement it. <code>ClipCache</code>, <code>IsClipInCache</code>, <code>AddClip</code> and <code>DecodeClipJob</code> only show the shape of the code.</p>
+		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. <code>ClipCache</code>, <code>IsClipInCache</code>, <code>AddClip</code> and <code>DecodeClipJob</code> only show the shape of the code.</p>
 		<div class="code"><header><span>Example only (do not implement): a cache that many jobs share</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. Not part of the plan. ClipCache, IsClipInCache, AddClip and DecodeClipJob show the shape of the code.</span>
 
 <span class="c">// Cache of animation clips that many jobs share</span>
@@ -451,6 +451,22 @@ b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
 	</div>
 </section>
 
+<section id="deadlock">
+	<div class="wrap">
+		<h2>Open problem: the deadlock check</h2>
+		<p class="note"><b>Correct this in phase 5, before the code is in <code>src/</code>.</b> The Linux tests did not find it.</p>
+		<p>The fiber pool check of <a href="chapter09Waiting.html">chapter 9</a> aborts if all workers wait for a fiber and no fiber is free or ready. It is correct only if no thread outside the job system can make a fiber ready. With counters, this is true, because only workers call <code>FinishJob</code>.</p>
+		<p>With a job mutex, it is not true:</p>
+		<ol class="seq">
+			<li>The main thread holds a job mutex.</li>
+			<li>Many jobs wait for the mutex. Their fibers use all of the pool.</li>
+			<li>All workers wait for a free fiber. The check counts to its limit and aborts.</li>
+			<li>But the main thread was ready to unlock the mutex. The unlock makes a fiber ready, and the workers can continue.</li>
+		</ol>
+		<p>A possible correction: count the job mutexes that threads outside the job system hold. Do not abort while the count is above 0. Add a test in which the main thread holds the mutex while the fiber pool is empty.</p>
+	</div>
+</section>
+
 <section id="compare">
 	<div class="wrap">
 		<h2>Which lock to use</h2>
@@ -514,7 +530,7 @@ b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter12TestsAndRoadmap.html"><small>Previous · Chapter 12</small>Tests and roadmap</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter14FutureImprovements.html"><small>Next · Chapter 14</small>Future improvements</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

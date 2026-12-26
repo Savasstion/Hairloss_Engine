@@ -17,6 +17,7 @@
 <section id="run">
 	<div class="wrap">
 		<h2>RunJobs</h2>
+		<p>All functions of this chapter are in <code>src/jobSystem/jobSystem.cpp</code>. <code>RunJobs</code> does these steps:</p>
 		<ol class="seq">
 			<li>Check all decls first. A decl with no entry point fails the full call, before any push.</li>
 			<li>If the caller wants a counter, pop one from the free counter queue and set it to the job count. No free counter: fail.</li>
@@ -24,90 +25,6 @@
 			<li>Wake up to one worker that sleeps for each job.</li>
 		</ol>
 		<p>The counter is set before the first push. So a job cannot end and decrement the counter before it has its full value.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: RunJobs</span><button type="button">Copy</button></header><pre><code><span class="c">// Takes a counter from the pool and sets it to jobCount. Then it pushes each job to the job queue and wakes workers that sleep.</span>
-<span class="c">// The caller owns the counter. Free it with WaitForCounterAndFree() or FreeCounter().</span>
-<span class="c">// ppCounter can be nullptr for jobs that nobody waits for.</span>
-<span class="c">// If the job queue is full, the function spins until a worker takes a job. Make the job queue large enough.</span>
-b8 JobSystem::RunJobs(<span class="k">const</span> JobDecl* pJobDecls, <span class="k">const</span> u32 jobCount, JobCounter** ppCounter)
-{
-	<span class="k">if</span> (!m_isInitialized || !pJobDecls || jobCount == 0)
-	{
-		DebugLogError(
-			<span class="s">"{}: Needs an initialized job system and at least one job"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="c">// Validate all jobs before a push</span>
-	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; jobCount; ++jobIndex)
-	{
-		<span class="k">const</span> JobDecl&amp; jobDecl = pJobDecls[jobIndex];
-		<span class="k">if</span> (!jobDecl.m_pEntryPoint)
-		{
-			DebugLogError(
-				<span class="s">"{}: Job {} has no entry point"</span>,
-				__FUNCTION__,
-				jobIndex
-			);
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-	}
-
-	<span class="c">// Counter from the pool</span>
-	JobCounter* pCounter = <span class="k">nullptr</span>;
-	<span class="k">if</span> (ppCounter)
-	{
-		u32 counterIndex = 0;
-		<span class="k">if</span> (!m_freeCounters.TryPop(counterIndex))
-		{
-			LogError(
-				<span class="s">"{}: Counter pool is empty"</span>,
-				__FUNCTION__
-			);
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		pCounter = &amp;m_pCounters[counterIndex];
-		pCounter-&gt;m_value.store(jobCount, std::memory_order_release);
-		*ppCounter = pCounter;
-	}
-
-	<span class="c">// Push to the job queue</span>
-	b8 isFullLogged = <span class="k">false</span>;
-	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; jobCount; ++jobIndex)
-	{
-		<span class="k">const</span> JobQueueEntry entry
-		{
-			pJobDecls[jobIndex],
-			pCounter
-		};
-
-		<span class="k">while</span> (!m_jobQueue.TryPush(entry))
-		{
-			<span class="c">// Workers that sleep must empty the queue, so wake all of them</span>
-			<span class="k">if</span> (!isFullLogged)
-			{
-				LogWarning(
-					<span class="s">"{}: Job queue is full, spinning"</span>,
-					__FUNCTION__
-				);
-
-				WakeWorkers(m_workerThreadCount);
-				isFullLogged = <span class="k">true</span>;
-			}
-
-			CpuPause();
-		}
-	}
-
-	WakeWorkers(jobCount);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}</code></pre></div>
 	</div>
 </section>
 
@@ -141,79 +58,6 @@ b8 JobSystem::RunJobs(<span class="k">const</span> JobDecl* pJobDecls, <span cla
 		</figure>
 		<p><b>Ready fibers first.</b> A ready fiber holds a job that already started. If it continues first, its work ends sooner, and its fiber goes back to the pool sooner.</p>
 		<p><b>A job runs on the current fiber.</b> <code>TryRunNextJob</code> calls the entry point of the job directly. If the job does not wait, it returns to the loop on the same fiber, and no switch occurs. Most jobs do not wait, so most jobs cost no fiber switch.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: RunWorkerLoop</span><button type="button">Copy</button></header><pre><code><span class="c">// Worker loop. Order: the switch action, a ready fiber, then a new job.</span>
-<span class="c">// A fiber can stop in this loop and resume later on a different worker. Because of this, each step reads the worker index again.</span>
-<span class="c">// With no work, the worker spins for workerIdleSpinCount loops, because a new job often comes soon. Then it sleeps.</span>
-<span class="k">void</span> JobSystem::RunWorkerLoop()
-{
-	RunSwitchAction();
-
-	u32 idleSpinCount = 0;
-	<span class="k">while</span> (!m_isQuitRequested.load(std::memory_order_acquire))
-	{
-		<span class="k">if</span> (TryResumeReadyFiber() || TryRunNextJob())
-		{
-			idleSpinCount = 0;
-
-			<span class="k">continue</span>;
-		}
-
-		<span class="k">if</span> (idleSpinCount &lt; workerIdleSpinCount)
-		{
-			++idleSpinCount;
-			CpuPause();
-
-			<span class="k">continue</span>;
-		}
-
-		SleepUntilWork();
-		idleSpinCount = 0;
-	}
-
-	<span class="c">// Stop: go back to the thread fiber of this worker. If not possible, the thread cannot stop and Release() cannot join it.</span>
-	WorkerState&amp; workerState = m_pWorkerStates[GetCurrentWorkerIndex()];
-	<span class="k">if</span> (!m_ppFibers[workerState.m_currentFiberIndex]-&gt;SwitchTo(workerState.m_pThreadFiber))
-	{
-		LogError(
-			<span class="s">"{}: Worker {} cannot switch back to its thread fiber"</span>,
-			__FUNCTION__,
-			workerState.m_workerIndex
-		);
-
-		std::abort();
-	}
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: TryRunNextJob</span><button type="button">Copy</button></header><pre><code><span class="c">// Takes the next job and runs it on the current fiber. Then it decrements the counter of the job.</span>
-b8 JobSystem::TryRunNextJob()
-{
-	JobQueueEntry entry{};
-	<span class="k">if</span> (!m_jobQueue.TryPop(entry))
-	{
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	entry.m_decl.m_pEntryPoint(<span class="k">this</span>, entry.m_decl.m_pParam);
-	FinishJob(entry.m_pCounter);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: TryResumeReadyFiber</span><button type="button">Copy</button></header><pre><code><span class="c">// Resumes a fiber whose counter reached its target. The current fiber goes back to the pool after the switch.</span>
-b8 JobSystem::TryResumeReadyFiber()
-{
-	u32 readyFiberIndex = invalidFiberIndex;
-	<span class="k">if</span> (!m_readyFibers.TryPop(readyFiberIndex))
-	{
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	WorkerState&amp; workerState		= m_pWorkerStates[GetCurrentWorkerIndex()];
-	workerState.m_switchAction		= FiberSwitchAction::FREE_FIBER;
-	workerState.m_switchFiberIndex	= workerState.m_currentFiberIndex;
-
-	SwitchToPoolFiber(readyFiberIndex);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}</code></pre></div>
 	</div>
 </section>
 
@@ -227,88 +71,11 @@ b8 JobSystem::TryResumeReadyFiber()
 			<tbody>
 				<tr><td><code>UNLOCK_COUNTER</code></td><td><code>WaitForCounter</code>. The old fiber is on the wait list, and the counter stays locked.</td><td>Unlocks the counter. Only now can <code>FinishJob</code> see the old fiber and move it to the ready queue.</td></tr>
 				<tr><td><code>FREE_FIBER</code></td><td><code>TryResumeReadyFiber</code>. The worker leaves its current fiber for a ready fiber.</td><td>Pushes the old fiber to the free fiber queue.</td></tr>
-				<tr><td><code>UNLOCK_JOB_MUTEX</code></td><td><code>LockJobMutex</code> (chapter 13). The old fiber is on the wait list of a job mutex.</td><td>Unlocks the wait list lock of that mutex.</td></tr>
+				<tr><td><code>UNLOCK_JOB_MUTEX</code> (planned)</td><td><code>LockJobMutex</code> (chapter 13). The old fiber is on the wait list of a job mutex.</td><td>Unlocks the wait list lock of that mutex.</td></tr>
 			</tbody>
 		</table></div>
 		<p>Two places do the switch action. A new fiber does it at the start of <code>RunWorkerLoop</code>. A fiber that continues after a switch does it at the end of <code>SwitchToPoolFiber</code>.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: SwitchToPoolFiber</span><button type="button">Copy</button></header><pre><code><span class="c">// Switches this worker to the pool fiber targetFiberIndex.</span>
-<span class="c">// The code after the switch runs only when a fiber switches back here, possibly on a different worker.</span>
-<span class="c">// Then it does the switch action that the previous fiber left on that worker.</span>
-<span class="c">// If the switch fails, the wait lists and the switch action are not valid. Then the function logs and aborts.</span>
-<span class="k">void</span> JobSystem::SwitchToPoolFiber(<span class="k">const</span> u32 targetFiberIndex)
-{
-	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
-	Fiber* pCurrentFiber		= m_ppFibers[workerState.m_currentFiberIndex];
-
-	workerState.m_currentFiberIndex = targetFiberIndex;
-	<span class="k">if</span> (!pCurrentFiber-&gt;SwitchTo(m_ppFibers[targetFiberIndex]))
-	{
-		LogError(
-			<span class="s">"{}: Worker {} cannot switch to fiber {}"</span>,
-			__FUNCTION__,
-			workerState.m_workerIndex,
-			targetFiberIndex
-		);
-
-		std::abort();
-	}
-
-	<span class="c">// Resumed. Do not use workerState here: it can be the state of a different worker.</span>
-	RunSwitchAction();
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: RunSwitchAction</span><button type="button">Copy</button></header><pre><code><span class="c">// Does the work that the previous fiber left on this worker. The previous fiber is now fully switched out.</span>
-<span class="c">// Only after this point can a different worker resume or reuse that fiber.</span>
-<span class="k">void</span> JobSystem::RunSwitchAction()
-{
-	WorkerState&amp; workerState = m_pWorkerStates[GetCurrentWorkerIndex()];
-
-	<span class="k">switch</span> (workerState.m_switchAction)
-	{
-	<span class="k">case</span> FiberSwitchAction::FREE_FIBER:
-		ReleaseFiberToPool(workerState.m_switchFiberIndex);
-		<span class="k">break</span>;
-	<span class="k">case</span> FiberSwitchAction::UNLOCK_COUNTER:
-		<span class="k">if</span> (!workerState.m_pSwitchCounter)
-		{
-			LogError(
-				<span class="s">"{}: Worker {} has UNLOCK_COUNTER but no counter"</span>,
-				__FUNCTION__,
-				workerState.m_workerIndex
-			);
-
-			<span class="k">break</span>;
-		}
-
-		workerState.m_pSwitchCounter-&gt;m_lock.Unlock();
-		<span class="k">break</span>;
-	<span class="k">case</span> FiberSwitchAction::UNLOCK_JOB_MUTEX:
-		<span class="k">if</span> (!workerState.m_pSwitchJobMutex)
-		{
-			LogError(
-				<span class="s">"{}: Worker {} has UNLOCK_JOB_MUTEX but no job mutex"</span>,
-				__FUNCTION__,
-				workerState.m_workerIndex
-			);
-
-			<span class="k">break</span>;
-		}
-
-		workerState.m_pSwitchJobMutex-&gt;m_lock.Unlock();
-		<span class="k">break</span>;
-	<span class="k">default</span>:
-		<span class="k">break</span>;
-	}
-
-	workerState.m_switchAction		= FiberSwitchAction::NONE;
-	workerState.m_switchFiberIndex	= invalidFiberIndex;
-	workerState.m_pSwitchCounter	= <span class="k">nullptr</span>;
-	workerState.m_pSwitchJobMutex	= <span class="k">nullptr</span>;
-}</code></pre></div>
 		<p class="note">After <code>SwitchTo</code> returns, the fiber can be on a different worker. <code>SwitchToPoolFiber</code> does not use its old <code>workerState</code> reference after the switch. <code>RunSwitchAction</code> reads the worker index from TLS again.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: IsWorkerThread</span><button type="button">Copy</button></header><pre><code>b8 JobSystem::IsWorkerThread() <span class="k">const</span>
-{
-	<span class="k">return</span> GetCurrentWorkerIndex() != invalidWorkerIndex;
-}</code></pre></div>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Job System Runs Jobs From Main Thread: 256 jobs</li>
@@ -337,7 +104,7 @@ b8 JobSystem::TryResumeReadyFiber()
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter07StartAndStop.html"><small>Previous · Chapter 7</small>Start and stop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter09Waiting.html"><small>Next · Chapter 9</small>Waits on a counter</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

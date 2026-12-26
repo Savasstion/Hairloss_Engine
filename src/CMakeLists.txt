@@ -13,6 +13,9 @@ add_executable(${PROJECT_NAME}
 	memory/allocator/memoryResource/freeListMemoryResource.cpp
 	memory/allocator/memoryResource/lockedMemoryResource.cpp
 	sync/adaptiveLock.cpp
+	jobSystem/jobSystem.cpp
+	jobSystem/jobSystemThreadLocal.cpp
+	jobSystem/jobCounter.cpp
 	jobSystem/fiber/fiber.cpp
 	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
 	jobSystem/workerThread/workerThread.cpp
@@ -65,7 +68,10 @@ target_sources(${PROJECT_NAME} PRIVATE
 	dataStruct/dataStructIncludes.h
 	dataStruct/mpmcQueue.h
 	jobSystem/jobSystemIncludes.h
+	jobSystem/jobSystemDefines.h
 	jobSystem/jobSystemTypes.h
+	jobSystem/jobCounter.h
+	jobSystem/jobSystem.h
 	jobSystem/fiber/fiberIncludes.h
 	jobSystem/fiber/fiberDefines.h
 	jobSystem/fiber/fiberTypes.h

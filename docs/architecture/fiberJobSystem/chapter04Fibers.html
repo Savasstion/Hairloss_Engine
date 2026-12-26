@@ -103,23 +103,7 @@ pAllocator-&gt;DeleteObject(pThreadFiber);</code></pre></div>
 		<h2>Fiber-safe TLS</h2>
 		<p>Thread-local storage (TLS) gives each thread its own copy of a variable. The job system keeps one TLS value: the worker index of the current thread.</p>
 		<p>A fiber can stop on one thread and continue on a different thread. The compiler does not know this. It can read the TLS address one time and keep it for the full function. Then code after a wait reads the TLS of the old thread, and gets the wrong worker index.</p>
-		<p>Naughty Dog puts all TLS access in a separate cpp file. A call into a different file makes the compiler read the TLS slot again. This plan does the same. The root <code>CMakeLists.txt</code> also sets MSVC <code>/GT</code>, which tells the compiler that fibers can change the thread.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystemThreadLocal.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
-
-<span class="c">// Worker index of the current thread</span>
-<span class="k">static</span> <span class="k">thread_local</span> u32 currentWorkerIndex = invalidWorkerIndex;
-
-<span class="c">// Reads the TLS slot of the current thread. This file is the only TLS access.</span>
-<span class="c">// A fiber can resume on a different thread. A separate function and MSVC /GT make sure that the compiler reads the slot again.</span>
-u32 GetCurrentWorkerIndex()
-{
-	<span class="k">return</span> currentWorkerIndex;
-}
-
-<span class="k">void</span> SetCurrentWorkerIndex(<span class="k">const</span> u32 workerIndex)
-{
-	currentWorkerIndex = workerIndex;
-}</code></pre></div>
+		<p>Naughty Dog puts all TLS access in a separate cpp file. A call into a different file makes the compiler read the TLS slot again. The engine does the same: <code>src/jobSystem/jobSystemThreadLocal.cpp</code> has the only TLS variable, and two functions that read and write it. The root <code>CMakeLists.txt</code> also sets MSVC <code>/GT</code>, which tells the compiler that fibers can change the thread.</p>
 		<p>Code in the job system never keeps a <code>WorkerState&amp;</code> across a switch. After each switch, it calls <code>GetCurrentWorkerIndex()</code> again. Chapter 8 shows this.</p>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
@@ -149,7 +133,7 @@ u32 GetCurrentWorkerIndex()
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03ModuleLayout.html"><small>Previous · Chapter 3</small>Module layout</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter05ThreadsAndCores.html"><small>Next · Chapter 5</small>Worker threads and cores</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

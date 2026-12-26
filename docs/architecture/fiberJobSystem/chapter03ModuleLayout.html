@@ -20,11 +20,11 @@
 		<p>Magenta files are planned. The other files are in <code>src/</code> and <code>tests/</code>. The module follows the AGENTS.md file set: one Includes header, leaf headers with no includes, and one platform impl folder for each platform tag.</p>
 		<div class="tree"><pre>src/jobSystem/                        <i>chapters 6 to 10</i>
 ├── jobSystemIncludes.h
-├── <span class="new">jobSystemDefines.h</span> / jobSystemTypes.h
-├── <span class="new">jobCounter.h / .cpp</span>
+├── jobSystemDefines.h / jobSystemTypes.h
+├── jobCounter.h / .cpp
 ├── <span class="new">jobMutex.h / .cpp</span>                 <i>chapter 13</i>
-├── <span class="new">jobSystem.h / .cpp</span>
-├── <span class="new">jobSystemThreadLocal.cpp</span>          <i>the only TLS access</i>
+├── jobSystem.h / .cpp
+├── jobSystemThreadLocal.cpp          <i>the only TLS access</i>
 ├── fiber/                            <i>chapter 4</i>
 │   ├── fiberIncludes.h / fiberDefines.h / fiberTypes.h / fiber.h / fiber.cpp
 │   └── platform/win64/win64FiberImpl.h / .cpp
@@ -33,8 +33,7 @@
     ├── workerThread.h / .cpp
     └── platform/win64/win64WorkerThreadImpl.h / .cpp
 tests/                                <i>chapter 12</i>
-└── fiberTest.cpp / workerThreadTest.cpp / <span class="new">jobSystemTest.cpp</span></pre></div>
-		<p><code>jobSystemIncludes.h</code> and <code>jobSystemTypes.h</code> are a small first version. They have only the parts that <code>fiber</code> and <code>workerThread</code> need. Phase 4 adds the other parts.</p>
+└── fiberTest.cpp / workerThreadTest.cpp / jobSystemTest.cpp</pre></div>
 		<p><b>Sub-modules.</b> <code>fiber</code> and <code>workerThread</code> are in the <code>jobSystem</code> folder, because only the job system uses them.</p>
 	</div>
 </section>
@@ -60,7 +59,7 @@ tests/                                <i>chapter 12</i>
 		<h2>Include order</h2>
 		<ol class="seq">
 			<li><code>jobSystemIncludes.h</code> includes the hub, then <code>sync</code>, then <code>dataStruct</code>.</li>
-			<li>Then it includes its own leaf headers: Defines, Types, <code>jobCounter.h</code>, <code>jobMutex.h</code> and <code>jobSystem.h</code>.</li>
+			<li>Then it includes its own leaf headers: Defines, Types, <code>jobCounter.h</code> and <code>jobSystem.h</code>. Phase 5 adds <code>jobMutex.h</code> before <code>jobSystem.h</code>.</li>
 			<li>Then it includes <code>fiber</code> and <code>workerThread</code>. The Includes header of each sub-module includes the parent first.</li>
 		</ol>
 		<p><code>jobSystemTypes.h</code> forward-declares <code>Fiber</code> and <code>WorkerThread</code>, because the job system headers come before the headers of the sub-modules.</p>
@@ -81,7 +80,7 @@ tests/                                <i>chapter 12</i>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter02WaitAndResume.html"><small>Previous · Chapter 2</small>One wait, step by step</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter04Fibers.html"><small>Next · Chapter 4</small>Fibers</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

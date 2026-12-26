@@ -18,7 +18,7 @@
 	<div class="wrap">
 		<h2>Example: jobs in an app</h2>
 		<p>A job is a function with the <code>JobEntryPoint</code> signature. Its parameter points to the data of one job. This example app has 64 numbers. In each frame, its jobs multiply each number by 2.</p>
-		<p class="note"><b>Example only.</b> This code is not part of the plan. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. The example was not compiled yet. Phase 4 compiles and runs it.</p>
+		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. It was compiled and run one time on win64, in phase 4.</p>
 		<div class="tbl"><table>
 			<thead><tr><th>Step</th><th>Where</th><th>Functions</th></tr></thead>
 			<tbody>
@@ -184,21 +184,14 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 <section id="cmake">
 	<div class="wrap">
 		<h2>CMake</h2>
-		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. The lists show only the planned files of <code>jobSystem</code>.</p>
+		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. The lists show only the planned files of the job mutex.</p>
 		<div class="code"><header><span>src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># src/CMakeLists.txt: add_executable(...)</span>
-	jobSystem/jobSystem.cpp
-	jobSystem/jobSystemThreadLocal.cpp
-	jobSystem/jobCounter.cpp
 	jobSystem/jobMutex.cpp
 
 <span class="c"># src/CMakeLists.txt: target_sources(...)</span>
-	jobSystem/jobSystemDefines.h
-	jobSystem/jobCounter.h
 	jobSystem/jobMutex.h
-	jobSystem/jobSystem.h
 
-<span class="c"># tests/CMakeLists.txt: add the 4 .cpp files above with the ../src/ prefix, and the test</span>
-	jobSystemTest.cpp</code></pre></div>
+<span class="c"># tests/CMakeLists.txt: add the .cpp file above with the ../src/ prefix</span></code></pre></div>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Job System Runs One Frame Job For Each Frame From A Non-Worker Thread: a frame loop on the main thread</li>
@@ -225,7 +218,7 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10IdleWorkers.html"><small>Previous · Chapter 10</small>Idle workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12TestsAndRoadmap.html"><small>Next · Chapter 12</small>Tests and roadmap</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

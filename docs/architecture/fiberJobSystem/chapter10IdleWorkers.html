@@ -64,60 +64,9 @@
 
 <section id="code">
 	<div class="wrap">
-		<h2>The code</h2>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: HasWork</span><button type="button">Copy</button></header><pre><code><span class="c">// True if the job queue or the ready queue has an item. A snapshot: other workers can take the item first.</span>
-b8 JobSystem::HasWork() <span class="k">const</span>
-{
-	<span class="k">return</span> !m_readyFibers.IsEmpty() || !m_jobQueue.IsEmpty();
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: SleepUntilWork</span><button type="button">Copy</button></header><pre><code><span class="c">// Sleeps until WakeWorkers() or Release() changes m_wakeEpoch.</span>
-<span class="c">// The worker counts itself as asleep, then checks for work one more time. WakeWorkers() pushes, then reads the count.</span>
-<span class="c">// The two seq_cst fences make sure that at least one side sees the other, so no wake-up is lost.</span>
-<span class="c">// A wake-up with no work for this worker is possible. The worker loop then spins and sleeps again.</span>
-<span class="k">void</span> JobSystem::SleepUntilWork()
-{
-	<span class="k">const</span> u32 wakeEpoch = m_wakeEpoch.load(std::memory_order_acquire);
-	m_sleepingWorkerCount.fetch_add(1, std::memory_order_relaxed);
-	std::atomic_thread_fence(std::memory_order_seq_cst);
-
-	<span class="k">if</span> (!HasWork() &amp;&amp; !m_isQuitRequested.load(std::memory_order_acquire))
-	{
-		m_wakeEpoch.wait(wakeEpoch, std::memory_order_acquire);
-	}
-
-	m_sleepingWorkerCount.fetch_sub(1, std::memory_order_relaxed);
-}</code></pre></div>
+		<h2>What a wake-up costs</h2>
+		<p><code>HasWork</code>, <code>SleepUntilWork</code> and <code>WakeWorkers</code> are in <code>src/jobSystem/jobSystem.cpp</code>. <code>GetSleepingWorkerCount</code> returns the workers that sleep now. It is for tests and for the profiler.</p>
 		<p><code>WakeWorkers</code> calls the OS only if a worker sleeps. If it must wake all sleepers, it calls <code>notify_all</code> one time. If not, it calls <code>notify_one</code> for each worker that it must wake.</p>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WakeWorkers</span><button type="button">Copy</button></header><pre><code><span class="c">// Wakes up to wakeCount workers that sleep. Call it after a push to the job queue or to the ready queue.</span>
-<span class="c">// Workers that sleep and get no notify stay asleep, also when m_wakeEpoch changed.</span>
-<span class="k">void</span> JobSystem::WakeWorkers(<span class="k">const</span> u32 wakeCount)
-{
-	std::atomic_thread_fence(std::memory_order_seq_cst);
-
-	<span class="k">const</span> u32 sleepingWorkerCount = m_sleepingWorkerCount.load(std::memory_order_relaxed);
-	<span class="k">if</span> (sleepingWorkerCount == 0 || wakeCount == 0)
-	{
-		<span class="k">return</span>;
-	}
-
-	m_wakeEpoch.fetch_add(1, std::memory_order_release);
-	<span class="k">if</span> (wakeCount &gt;= sleepingWorkerCount)
-	{
-		m_wakeEpoch.notify_all();
-
-		<span class="k">return</span>;
-	}
-
-	<span class="k">for</span> (u32 wakeIndex = 0; wakeIndex &lt; wakeCount; ++wakeIndex)
-	{
-		m_wakeEpoch.notify_one();
-	}
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: GetSleepingWorkerCount</span><button type="button">Copy</button></header><pre><code><span class="c">// A snapshot of the workers that sleep now. For tests and the profiler.</span>
-u32 JobSystem::GetSleepingWorkerCount() <span class="k">const</span>
-{
-	<span class="k">return</span> m_sleepingWorkerCount.load(std::memory_order_relaxed);
-}</code></pre></div>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Job System Workers Sleep When Idle And Wake For New Jobs: all workers sleep, RunJobs wakes them</li>
@@ -143,7 +92,7 @@ u32 JobSystem::GetSleepingWorkerCount() <span class="k">const</span>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter09Waiting.html"><small>Previous · Chapter 9</small>Waits on a counter</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter11WriteJobs.html"><small>Next · Chapter 11</small>Write jobs</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>
