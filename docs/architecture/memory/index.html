@@ -104,7 +104,7 @@ tests/
 			<li><code>memoryTypes.h</code> forward-declares <code>CpuHeap</code>, <code>CpuHeapAllocator</code> and <code>FreeListNode</code>, because the compiler can read their users first.</li>
 			<li><code>CpuHeapFreeListAllocator</code> holds a <code>FreeListMemoryResource</code> by value. Because of this, <code>allocatorIncludes.h</code> includes <code>memoryResource/freeListMemoryResource.h</code> immediately before <code>cpuHeapFreeListAllocator.h</code>.</li>
 			<li><code>CpuHeap</code> has no <code>NewObject</code> template, because the compiler can read <code>cpuHeap.h</code> before the allocator headers.</li>
-			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The planned <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason.</li>
+			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason.</li>
 		</ul>
 	</div>
 </section>

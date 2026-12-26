@@ -48,7 +48,6 @@
 <section id="arrays">
 	<div class="wrap">
 		<h2>NewArray and DeleteArray</h2>
-		<p class="note"><b>Planned.</b> This code is not in <code>src/</code> yet.</p>
 		<p><code>NewObject</code> and <code>DeleteObject</code> are for one object. These two templates allocate and free an array with the same rules. Use them for tables with a fixed size.</p>
 		<ul>
 			<li><code>NewArray</code> allocates count objects and value-constructs each one. A <code>u32</code> array starts at 0, and a class array calls the default constructor.</li>
@@ -57,150 +56,21 @@
 			<li><code>DeleteArray</code> needs the exact type of the elements. Polymorphic classes must be <code>final</code>. A <code>static_assert</code> checks this. It accepts <code>nullptr</code> and <code>const T*</code>.</li>
 			<li>Templates in this header cannot log, because the compiler can read it before <code>logging.h</code>. So <code>CheckArrayCount</code> is in the cpp file.</li>
 		</ul>
-		<p>Add the templates to <code>CpuHeapAllocator</code>, before <code>protected:</code>. Add the declaration under <code>protected:</code>, and the function to the cpp file. Also add one header comment line: <code>// CheckArrayCount(): logs if an array count is 0 or too large</code>.</p>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add before protected:)</span><button type="button">Copy</button></header><pre><code>	<span class="c">// Allocates and value-constructs count objects of T. Returns nullptr if the allocator is not initialized or count is not valid.</span>
-	<span class="c">// Example use: u32* pIndices = pAllocator-&gt;NewArray&lt;u32&gt;(256);</span>
-	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
-	T* NewArray(<span class="k">const</span> size_t count)
-	{
-		<span class="c">// The maximum count stops an overflow of count * sizeof(T)</span>
-		<span class="k">if</span> (!CheckInitialized(__FUNCTION__) || !CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
-		{
-			<span class="k">return</span> <span class="k">nullptr</span>;
-		}
-
-		std::pmr::polymorphic_allocator&lt;T&gt; polymorphicAllocator(GetMemoryResource());
-		T* pArray = polymorphicAllocator.allocate(count);
-		std::uninitialized_value_construct_n(pArray, count);
-
-		<span class="k">return</span> pArray;
-	}
-
-	<span class="c">// Destroys count objects, frees the array and sets the pointer to nullptr. Use the same count as in NewArray.</span>
-	<span class="c">// Example use: pAllocator-&gt;DeleteArray(pIndices, 256);</span>
-	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
-	b8 DeleteArray(T*&amp; pArray, <span class="k">const</span> size_t count)
-	{
-		<span class="c">// A base pointer finds the wrong elements and frees the wrong size</span>
-		<span class="k">static_assert</span>(!std::is_polymorphic_v&lt;T&gt; || std::is_final_v&lt;T&gt;, <span class="s">"DeleteArray needs the exact type, mark polymorphic classes final"</span>);
-
-		<span class="k">if</span> (!pArray)
-		{
-			<span class="k">return</span> <span class="k">true</span>;
-		}
-
-		<span class="c">// A count that is not valid frees the wrong size: keep the array</span>
-		<span class="k">if</span> (!CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
-		{
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		std::destroy_n(pArray, count);
-
-		<span class="c">// The allocator is released, but the heap memory is still there: do not free</span>
-		<span class="k">if</span> (!CheckInitialized(__FUNCTION__))
-		{
-			pArray = <span class="k">nullptr</span>;
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		<span class="k">using</span> ElementType = std::remove_cv_t&lt;T&gt;;
-		std::pmr::polymorphic_allocator&lt;ElementType&gt; polymorphicAllocator(GetMemoryResource());
-		polymorphicAllocator.deallocate(const_cast&lt;ElementType*&gt;(pArray), count);
-		pArray = <span class="k">nullptr</span>;
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}</code></pre></div>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add under protected:)</span><button type="button">Copy</button></header><pre><code>	b8 CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>;</code></pre></div>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code><span class="c">// Checks that an array count is 1 to maxCount. NewArray and DeleteArray call it, because templates in the header cannot log.</span>
-b8 CpuHeapAllocator::CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>
+		<div class="code"><header><span>Example: a table with a fixed size</span><button type="button">Copy</button></header><pre><code>u32* pIndices = pAllocator-&gt;NewArray&lt;u32&gt;(256);	<span class="c">// all values are 0</span>
+<span class="k">if</span> (!pIndices)
 {
-	<span class="k">if</span> (count == 0 || count &gt; maxCount)
-	{
-		DebugLogError(
-			<span class="s">"{}: Array count {} is not valid. Use 1 to {}"</span>,
-			pCallerName,
-			count,
-			maxCount
-		);
+	<span class="k">return</span> <span class="k">false</span>;
+}
 
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> <span class="k">true</span>;
-}</code></pre></div>
+pAllocator-&gt;DeleteArray(pIndices, 256);			<span class="c">// the same count</span></code></pre></div>
 		<div class="tests"><b>Tests</b>
 			<ul>
-				<li>CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys: constructor and destructor counts, and the block goes back to the free list</li>
-				<li>CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts: count 0 and overflow</li>
-				<li>CpuHeapBumpAllocator: the same functions on a <code>MONOTONIC</code> heap, and <code>DeleteArray</code> after <code>Release()</code></li>
+				<li>CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys: constructor and destructor counts, <code>const T*</code>, and the blocks go back to the free list</li>
+				<li>CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts: count 0, overflow and a <code>nullptr</code> array</li>
+				<li>CpuHeapBumpAllocator NewArray And DeleteArray: zeros in memory that was not 0, alignment, and constructor and destructor counts</li>
+				<li>CpuHeapBumpAllocator DeleteArray After Release Still Destroys: the destructors run, and <code>DeleteArray</code> returns <code>false</code></li>
 			</ul>
 		</div>
-		<div class="code"><header><span>tests/cpuHeapFreeListAllocatorTest.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code>namespace
-{
-	<span class="k">struct</span> ArrayElement
-	{
-		u64 m_value;
-
-		ArrayElement() : m_value(7) { ++constructedCount; }
-		~ArrayElement() { ++destructedCount; }
-	};
-}
-
-TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys"</span>, <span class="s">"[memory]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-	constructedCount	= 0;
-	destructedCount		= 0;
-
-	<span class="k">const</span> size_t freeBytesBefore = GetFreeList(testHeap).GetFreeBytes();
-
-	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(16);
-	REQUIRE(pArray != <span class="k">nullptr</span>);
-	REQUIRE(testHeap.IsInHeap(pArray));
-	REQUIRE(constructedCount == 16);
-	<span class="k">for</span> (u32 elementIndex = 0; elementIndex &lt; 16; ++elementIndex)
-	{
-		REQUIRE(pArray[elementIndex].m_value == 7);
-	}
-
-	REQUIRE(GetFreeList(testHeap).GetFreeBytes() &lt; freeBytesBefore);
-
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 16));
-	REQUIRE(pArray == <span class="k">nullptr</span>);
-	REQUIRE(destructedCount == 16);
-
-	<span class="c">// The block goes back to the free list and merges again</span>
-	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == freeBytesBefore);
-	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
-}
-
-TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts"</span>, <span class="s">"[memory]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-	constructedCount	= 0;
-	destructedCount		= 0;
-
-	<span class="c">// Count 0, and a count that makes count * sizeof(T) overflow</span>
-	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(0) == <span class="k">nullptr</span>);
-	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(SIZE_MAX) == <span class="k">nullptr</span>);
-	REQUIRE(constructedCount == 0);
-
-	<span class="c">// A count of 0 does not free the array</span>
-	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(4);
-	REQUIRE(!pAllocator-&gt;DeleteArray(pArray, 0));
-	REQUIRE(pArray != <span class="k">nullptr</span>);
-	REQUIRE(destructedCount == 0);
-
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
-	REQUIRE(destructedCount == 4);
-
-	<span class="c">// A nullptr array is a no-op</span>
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
-}</code></pre></div>
 	</div>
 </section>
 

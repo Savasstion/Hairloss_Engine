@@ -13,6 +13,14 @@ namespace
 		~CountedObject() { ++destructedCount; }
 	};
 
+	struct ArrayElement
+	{
+		u64 m_value;
+
+		ArrayElement() : m_value(7) { ++constructedCount; }
+		~ArrayElement() { ++destructedCount; }
+	};
+
 	struct alignas(64) WideObject
 	{
 		u8 m_bytes[64];
@@ -170,4 +178,64 @@ TEST_CASE("CpuHeapFreeListAllocator Ignores Foreign Pointers", "[memory]")
 	testHeap.GetAllocator()->GetMemoryResource()->deallocate(&notInHeap, sizeof(u64), alignof(u64));
 	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
 	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == KB(64));
+}
+
+TEST_CASE("CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys", "[memory]")
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	constructedCount	= 0;
+	destructedCount		= 0;
+
+	const size_t freeBytesBefore = GetFreeList(testHeap).GetFreeBytes();
+
+	ArrayElement* pArray = pAllocator->NewArray<ArrayElement>(16);
+	REQUIRE(pArray != nullptr);
+	REQUIRE(testHeap.IsInHeap(pArray));
+	REQUIRE(constructedCount == 16);
+	for (u32 elementIndex = 0; elementIndex < 16; ++elementIndex)
+	{
+		REQUIRE(pArray[elementIndex].m_value == 7);
+	}
+
+	REQUIRE(GetFreeList(testHeap).GetFreeBytes() < freeBytesBefore);
+
+	REQUIRE(pAllocator->DeleteArray(pArray, 16));
+	REQUIRE(pArray == nullptr);
+	REQUIRE(destructedCount == 16);
+
+	// You can also delete const arrays
+	const ArrayElement* pConstArray = pAllocator->NewArray<ArrayElement>(8);
+	REQUIRE(pAllocator->DeleteArray(pConstArray, 8));
+	REQUIRE(pConstArray == nullptr);
+	REQUIRE(destructedCount == 24);
+
+	// The blocks go back to the free list and merge again
+	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == freeBytesBefore);
+	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
+}
+
+TEST_CASE("CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts", "[memory]")
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	constructedCount	= 0;
+	destructedCount		= 0;
+
+	// Count 0, and a count that makes count * sizeof(T) overflow
+	REQUIRE(pAllocator->NewArray<ArrayElement>(0) == nullptr);
+	REQUIRE(pAllocator->NewArray<ArrayElement>(SIZE_MAX) == nullptr);
+	REQUIRE(constructedCount == 0);
+
+	// A count of 0 does not free the array
+	ArrayElement* pArray = pAllocator->NewArray<ArrayElement>(4);
+	REQUIRE_FALSE(pAllocator->DeleteArray(pArray, 0));
+	REQUIRE(pArray != nullptr);
+	REQUIRE(destructedCount == 0);
+
+	REQUIRE(pAllocator->DeleteArray(pArray, 4));
+	REQUIRE(destructedCount == 4);
+
+	// A nullptr array is a no-op
+	REQUIRE(pAllocator->DeleteArray(pArray, 4));
 }

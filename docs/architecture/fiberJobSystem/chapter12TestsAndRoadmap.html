@@ -62,7 +62,7 @@
 				<tr><td>jobSystemTest</td><td>Job Mutex Blocks A Thread Outside The Job System</td><td>The main thread blocks until a job unlocks (phase 5)</td></tr>
 			</tbody>
 		</table></div>
-		<p>These are 24 cases. The other 18 cases of the test run are in the docs of the other modules: <a href="../sync/index.html#rules">sync</a> (4), <a href="../dataStruct/index.html#code">dataStruct</a> (3) and <a href="../memory/chapter02Allocators.html#arrays">memory</a> (2 new cases and 9 old cases). After the run, <code>DeleteArray</code> got a check of the type. Phase 1 tests this change.</p>
+		<p>These are 24 cases. The other 18 cases of the test run are in the docs of the other modules: <a href="../sync/index.html#rules">sync</a> (4), <a href="../dataStruct/index.html#code">dataStruct</a> (3) and <a href="../memory/chapter02Allocators.html#arrays">memory</a> (2 new cases and 9 old cases). After the run, <code>DeleteArray</code> got a check of the type. The win64 tests of phase 1 pass with this change.</p>
 		<p>The test code of <code>fiber</code> and <code>workerThread</code> is in chapters 4 and 5. This is the job system test file.</p>
 		<div class="code"><header><span>tests/jobSystemTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
 
@@ -1327,7 +1327,7 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 	<div class="wrap">
 		<h2>Phases</h2>
 		<p>Do the phases in order. Each phase ends with its tests green on win64.</p>
-		<div class="phase"><b>1</b><div><h3>Memory</h3><p><a href="../memory/chapter02Allocators.html#arrays"><code>NewArray</code> and <code>DeleteArray</code></a>. Tests: array cases of the two allocators.</p></div></div>
+		<div class="phase"><b>1</b><div><h3>Memory</h3><p><a href="../memory/chapter02Allocators.html#arrays"><code>NewArray</code> and <code>DeleteArray</code></a>. Tests: array cases of the two allocators. <b>Complete.</b></p></div></div>
 		<div class="phase"><b>2</b><div><h3>Base modules</h3><p><a href="../platformConfig/index.html#pause"><code>CpuPause</code></a>, the <a href="../sync/index.html">sync</a> module and the <a href="../dataStruct/index.html">dataStruct</a> module. Tests: sync, dataStruct.</p></div></div>
 		<div class="phase"><b>3</b><div><h3>Platform</h3><p><code>Fiber</code> and <code>WorkerThread</code> with their win64 impls, the core lock and MSVC <code>/GT</code>. Tests: fiber, workerThread.</p></div></div>
 		<div class="phase"><b>4</b><div><h3>Core</h3><p><code>JobSystem</code>, <code>JobCounter</code> and the TLS file. Tests: jobSystem, without the Job Mutex cases.</p></div></div>
@@ -1342,7 +1342,6 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 		<h2>AGENTS.md</h2>
 		<p>The planned code follows AGENTS.md. These additions keep the file correct. Make each one in the phase that adds the code.</p>
 		<ul>
-			<li><b>§6.4 and §6.5, phase 1:</b> name <code>NewArray</code> and <code>DeleteArray</code> next to <code>NewObject</code> and <code>DeleteObject</code>.</li>
 			<li><b>§1.1 table:</b> remove "planned, no code" from <code>sync</code> and <code>dataStruct</code> in phase 2, and from the job system in phase 3.</li>
 			<li><b>§2.3, phase 3:</b> add <code>jobSystem/**/platform/&lt;tag&gt;/*.cpp</code> as a place for OS calls. SDL3 has no fibers and no core lock.</li>
 			<li><b>§9, phase 3:</b> add MSVC <code>/GT</code> for fiber-safe TLS.</li>
@@ -1400,7 +1399,7 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter11WriteJobs.html"><small>Previous · Chapter 11</small>Write jobs</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter13JobMutex.html"><small>Next · Chapter 13</small>Job mutex</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No job system code is in src/ yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

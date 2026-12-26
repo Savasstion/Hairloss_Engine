@@ -78,3 +78,21 @@ b8 CpuHeapAllocator::CheckInitialized(const char* pCallerName) const
 
 	return true;
 }
+
+// Checks that an array count is 1 to maxCount. NewArray and DeleteArray call it, because templates in the header cannot log.
+b8 CpuHeapAllocator::CheckArrayCount(const char* pCallerName, const size_t count, const size_t maxCount) const
+{
+	if (count == 0 || count > maxCount)
+	{
+		DebugLogError(
+			"{}: Array count {} is not valid. Use 1 to {}",
+			pCallerName,
+			count,
+			maxCount
+		);
+
+		return false;
+	}
+
+	return true;
+}

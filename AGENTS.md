@@ -352,7 +352,7 @@ public:
 - Classes that own a raw pointer or a resource (`Window`, `CpuHeap`, allocators) `= delete` their copy
   constructor and copy assignment.
 - Headers only declare. The exceptions are templates (`logging.h`, `CpuHeapAllocator::NewObject` /
-  `DeleteObject`) and Utils helpers.
+  `DeleteObject` / `NewArray` / `DeleteArray`) and Utils helpers.
 - Define the methods in the `.cpp` in the same order as the header.
 
 ### 6.2 Lifecycle: Clear / Release
@@ -402,6 +402,7 @@ public:
   m_pWindowImpl = m_pAllocator->NewObject<WindowImpl>();	// constructor
   m_pAllocator->DeleteObject(m_pWindowImpl);				// Release()
   ```
+- For an array with a fixed size, use `NewArray<T>(count)` and `DeleteArray(pArray, count)` with the same count.
 - **Give the allocator to the class.** There is no global memory system. A class that allocates gets a
   `CpuHeapAllocator*` (in the constructor or the desc). It keeps it as `m_pAllocator`, which it does not own.
   The allocator must stay alive longer than its allocations.
@@ -426,8 +427,8 @@ These rules apply to all modules:
 - Allocate through `heap.GetAllocator()->NewObject<T>()`. If the heap is full, the engine logs and aborts.
 - Use `MONOTONIC` for data that you free all at the same time. Use `FREE_LIST` for objects that you create and
   destroy in any order.
-- Give `DeleteObject` the exact type of the created object. Polymorphic classes that it deletes must be `final`.
-- Use `DeleteObject` on engine objects before `CpuHeap::Release()` or `Reset()`. These functions do not run destructors.
+- Give `DeleteObject` and `DeleteArray` the exact type of the created object. Polymorphic classes that they delete must be `final`.
+- Use `DeleteObject` or `DeleteArray` on engine objects before `CpuHeap::Release()` or `Reset()`. These functions do not run destructors.
   You can skip this only if all that the objects own is in that heap.
 - Nothing removes dangling pointers. Before you use a stored pointer, make sure that its heap and its allocator are still alive.
 

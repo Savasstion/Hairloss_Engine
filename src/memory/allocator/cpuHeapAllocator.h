@@ -5,6 +5,7 @@
 // m_allocatorType: set by the subclass
 // Initialize(): only CpuHeap calls it, through the friend declaration
 // CheckInitialized(): logs if the allocator is not initialized
+// CheckArrayCount(): logs if an array count is 0 or too large
 // Example use: Window* pWindow = pAllocator->NewObject<Window>(pAllocator);
 class CpuHeapAllocator
 {
@@ -67,8 +68,65 @@ public:
 
 		return true;
 	}
+
+	// Allocates and value-constructs count objects of T. Returns nullptr if the allocator is not initialized or count is not valid.
+	// Example use: u32* pIndices = pAllocator->NewArray<u32>(256);
+	template<typename T>
+	T* NewArray(const size_t count)
+	{
+		// The maximum count stops an overflow of count * sizeof(T)
+		if (!CheckInitialized(__FUNCTION__) || !CheckArrayCount(__FUNCTION__, count, SIZE_MAX / sizeof(T)))
+		{
+			return nullptr;
+		}
+
+		std::pmr::polymorphic_allocator<T> polymorphicAllocator(GetMemoryResource());
+		T* pArray = polymorphicAllocator.allocate(count);
+		std::uninitialized_value_construct_n(pArray, count);
+
+		return pArray;
+	}
+
+	// Destroys count objects, frees the array and sets the pointer to nullptr. Use the same count as in NewArray.
+	// Example use: pAllocator->DeleteArray(pIndices, 256);
+	template<typename T>
+	b8 DeleteArray(T*& pArray, const size_t count)
+	{
+		// A base pointer finds the wrong elements and frees the wrong size
+		static_assert(!std::is_polymorphic_v<T> || std::is_final_v<T>, "DeleteArray needs the exact type, mark polymorphic classes final");
+
+		if (!pArray)
+		{
+			return true;
+		}
+
+		// A count that is not valid frees the wrong size: keep the array
+		if (!CheckArrayCount(__FUNCTION__, count, SIZE_MAX / sizeof(T)))
+		{
+			return false;
+		}
+
+		std::destroy_n(pArray, count);
+
+		// The allocator is released, but the heap memory is still there: do not free
+		if (!CheckInitialized(__FUNCTION__))
+		{
+			pArray = nullptr;
+
+			return false;
+		}
+
+		using ElementType = std::remove_cv_t<T>;
+		std::pmr::polymorphic_allocator<ElementType> polymorphicAllocator(GetMemoryResource());
+		polymorphicAllocator.deallocate(const_cast<ElementType*>(pArray), count);
+		pArray = nullptr;
+
+		return true;
+	}
+
 protected:
 	virtual b8 Initialize(CpuHeap* pCpuHeap) = 0;			// builds the resource over the heap
 	b8 BeginInitialize(CpuHeap* pCpuHeap);
 	b8 CheckInitialized(const char* pCallerName) const;
+	b8 CheckArrayCount(const char* pCallerName, const size_t count, const size_t maxCount) const;
 };

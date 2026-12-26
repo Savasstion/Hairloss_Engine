@@ -13,6 +13,14 @@ namespace
 		~CountedObject() { ++destructedCount; }
 	};
 
+	struct ArrayElement
+	{
+		u64 m_value;
+
+		ArrayElement() : m_value(7) { ++constructedCount; }
+		~ArrayElement() { ++destructedCount; }
+	};
+
 	struct alignas(64) WideObject
 	{
 		u8 m_bytes[64];
@@ -129,4 +137,51 @@ TEST_CASE("CpuHeapBumpAllocator DeleteObject After Release Still Destroys", "[me
 	REQUIRE_FALSE(testHeap.GetAllocator()->DeleteObject(pObject));
 	REQUIRE(pObject == nullptr);
 	REQUIRE(destructedCount == 1);
+}
+
+TEST_CASE("CpuHeapBumpAllocator NewArray And DeleteArray", "[memory]")
+{
+	TestCpuHeap testHeap(KB(64));
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	constructedCount	= 0;
+	destructedCount		= 0;
+
+	// Fill the memory first, so that the zeros come from NewArray
+	std::fill_n(testHeap.m_cpuHeap.GetBasePointer(), KB(1), std::byte{ 0xFF });
+
+	u32* pIndices = pAllocator->NewArray<u32>(64);
+	REQUIRE(pIndices != nullptr);
+	REQUIRE(testHeap.IsInHeap(pIndices));
+	REQUIRE(std::all_of(pIndices, pIndices + 64, [](const u32 index) { return index == 0; }));
+
+	ArrayElement* pArray = pAllocator->NewArray<ArrayElement>(16);
+	REQUIRE(pArray != nullptr);
+	REQUIRE(constructedCount == 16);
+	REQUIRE(pArray[15].m_value == 7);
+
+	WideObject* pWideArray = pAllocator->NewArray<WideObject>(4);
+	REQUIRE(reinterpret_cast<u64>(pWideArray) % 64 == 0);
+
+	REQUIRE(pAllocator->DeleteArray(pWideArray, 4));
+	REQUIRE(pAllocator->DeleteArray(pArray, 16));
+	REQUIRE(pArray == nullptr);
+	REQUIRE(destructedCount == 16);
+	REQUIRE(pAllocator->DeleteArray(pIndices, 64));
+	REQUIRE(pIndices == nullptr);
+}
+
+TEST_CASE("CpuHeapBumpAllocator DeleteArray After Release Still Destroys", "[memory]")
+{
+	TestCpuHeap testHeap(KB(64));
+	destructedCount = 0;
+
+	ArrayElement* pArray = testHeap.GetAllocator()->NewArray<ArrayElement>(4);
+	REQUIRE(pArray != nullptr);
+	REQUIRE(testHeap.GetAllocator()->Release());
+	REQUIRE(testHeap.GetAllocator()->NewArray<ArrayElement>(4) == nullptr);
+
+	// The heap memory is still there. The destructors run, but the allocator frees nothing.
+	REQUIRE_FALSE(testHeap.GetAllocator()->DeleteArray(pArray, 4));
+	REQUIRE(pArray == nullptr);
+	REQUIRE(destructedCount == 4);
 }
