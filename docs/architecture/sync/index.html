@@ -58,8 +58,8 @@
 ├── syncDefines.h              <i>spin count</i>
 └── adaptiveLock.h / .cpp      <i>AdaptiveLock</i>
 tests/syncTest.cpp</pre></div>
-		<p>The module needs the <a href="../platformConfig/index.html#hub">hub</a> and <a href="../platformConfig/index.html#pause"><code>CpuPause</code></a> only. It has no platform impl, because <code>std::atomic::wait</code> calls the OS.</p>
-		<p><code>sync</code> is a top-level module, so that each system can use it with no job system code. The <a href="../dataStruct/index.html">dataStruct module</a> and the <a href="../fiberJobSystem/index.html">job system</a> use it.</p>
+		<p>The module needs the <a href="../platformConfig/index.html#hub">hub</a> and <a href="../platformConfig/index.html#pause"><code>CpuPause</code></a> only. It cannot use the memory module, because the headers of that module include the lock. It has no platform impl, because <code>std::atomic::wait</code> calls the OS.</p>
+		<p><code>sync</code> is a top-level module, so that each system can use it with no job system code. The <a href="../memory/chapter02Allocators.html#threads">memory module</a>, the <a href="../dataStruct/index.html">dataStruct module</a> and the <a href="../fiberJobSystem/index.html">job system</a> use it.</p>
 	</div>
 </section>
 

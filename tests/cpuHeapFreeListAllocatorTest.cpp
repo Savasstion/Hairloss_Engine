@@ -239,3 +239,59 @@ TEST_CASE("CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Ba
 	// A nullptr array is a no-op
 	REQUIRE(pAllocator->DeleteArray(pArray, 4));
 }
+
+TEST_CASE("CpuHeapFreeListAllocator Allocates And Frees On Many Threads", "[memory]")
+{
+	constexpr u32 threadCount	= 4;
+	constexpr u32 arrayCount	= 8;
+	constexpr u32 roundCount	= 2000;
+
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	std::atomic<u32> badValueCount = 0;
+
+	std::thread threads[threadCount];
+	for (u32 threadIndex = 0; threadIndex < threadCount; ++threadIndex)
+	{
+		threads[threadIndex] = std::thread([pAllocator, &badValueCount, threadIndex]()
+		{
+			for (u32 roundIndex = 0; roundIndex < roundCount; ++roundIndex)
+			{
+				// Different sizes, to split and merge blocks
+				u32* pArrays[arrayCount]{};
+				for (u32 arrayIndex = 0; arrayIndex < arrayCount; ++arrayIndex)
+				{
+					const u32 valueCount	= 1 + (roundIndex + arrayIndex * 5) % 32;
+					pArrays[arrayIndex]		= pAllocator->NewArray<u32>(valueCount);
+					std::fill_n(pArrays[arrayIndex], valueCount, threadIndex);
+				}
+
+				// A block that two threads own has the values of the other thread
+				for (u32 arrayIndex = 0; arrayIndex < arrayCount; ++arrayIndex)
+				{
+					const u32 valueCount = 1 + (roundIndex + arrayIndex * 5) % 32;
+					for (u32 valueIndex = 0; valueIndex < valueCount; ++valueIndex)
+					{
+						if (pArrays[arrayIndex][valueIndex] != threadIndex)
+						{
+							badValueCount.fetch_add(1, std::memory_order_relaxed);
+						}
+					}
+
+					pAllocator->DeleteArray(pArrays[arrayIndex], valueCount);
+				}
+			}
+		});
+	}
+
+	for (std::thread& thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(badValueCount.load() == 0);
+
+	// All blocks came back and merged again
+	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
+	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == KB(64));
+}

@@ -148,7 +148,8 @@ If you call it like a function, put it in Utils. If it names a value or a switch
   6. `<module>.h`
   7. Sub-module Includes
 - **Exception:** an Includes header can include a sub-module leaf early, if one of its own leaves holds
-  that type by value. For an example, see the [memory doc](docs/architecture/memory/index.html#includes).
+  that type by value. `memoryIncludes.h` does the same with the leaves of `sync`, because `sync` includes the hub first.
+  For the reasons, see the [memory doc](docs/architecture/memory/index.html#includes).
 
 ### 3.3 Global include hub: `platformConfigIncludes.h`
 All modules include this hub. It includes the defines, the typedefs, the std headers, the utils, logging, memory, and then the
@@ -430,6 +431,8 @@ These rules apply to all modules:
 - Give `DeleteObject` and `DeleteArray` the exact type of the created object. Polymorphic classes that they delete must be `final`.
 - Use `DeleteObject` or `DeleteArray` on engine objects before `CpuHeap::Release()` or `Reset()`. These functions do not run destructors.
   You can skip this only if all that the objects own is in that heap.
+- Many threads can allocate from one heap and free to it at the same time. Call `Reset()` and `Release()` only when no
+  other thread uses the heap.
 - Nothing removes dangling pointers. Before you use a stored pointer, make sure that its heap and its allocator are still alive.
 
 ---

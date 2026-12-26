@@ -1,6 +1,7 @@
 #include "allocatorIncludes.h"
 
 CpuHeapFreeListAllocator::CpuHeapFreeListAllocator()
+	: m_lockedResource(&m_freeListResource)
 {
 	CpuHeapFreeListAllocator::Clear();
 }
@@ -47,7 +48,7 @@ b8 CpuHeapFreeListAllocator::Reset()
 
 std::pmr::memory_resource* CpuHeapFreeListAllocator::GetMemoryResource()
 {
-	return &m_freeListResource;
+	return &m_lockedResource;
 }
 
 // Makes the free list over the full heap. Only CpuHeap calls this function.

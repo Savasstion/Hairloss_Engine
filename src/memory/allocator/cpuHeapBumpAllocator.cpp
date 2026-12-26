@@ -2,7 +2,7 @@
 
 // No buffer until Initialize. An allocation before Initialize aborts and does not use the CRT heap.
 CpuHeapBumpAllocator::CpuHeapBumpAllocator()
-	: m_monotonicResource(GetNoGrowthMemoryResource())
+	: m_monotonicResource(GetNoGrowthMemoryResource()), m_lockedResource(&m_monotonicResource)
 {
 	CpuHeapBumpAllocator::Clear();
 }
@@ -52,7 +52,7 @@ b8 CpuHeapBumpAllocator::Reset()
 
 std::pmr::memory_resource* CpuHeapBumpAllocator::GetMemoryResource()
 {
-	return &m_monotonicResource;
+	return &m_lockedResource;
 }
 
 // Makes the monotonic resource over the full heap. Only CpuHeap calls this function.

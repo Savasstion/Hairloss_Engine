@@ -2,10 +2,12 @@
 
 // Linear allocator over a CpuHeap, freed only by Reset()
 // Reset(): makes all allocations invalid. This also applies to pmr containers on GetMemoryResource().
+// Many threads can allocate and free at the same time. Reset() and Release() need that no other thread uses the heap.
 class CpuHeapBumpAllocator final : public CpuHeapAllocator
 {
 public:
 	std::pmr::monotonic_buffer_resource m_monotonicResource;
+	LockedMemoryResource m_lockedResource;	// lock around m_monotonicResource
 
 	CpuHeapBumpAllocator();
 	~CpuHeapBumpAllocator() override;

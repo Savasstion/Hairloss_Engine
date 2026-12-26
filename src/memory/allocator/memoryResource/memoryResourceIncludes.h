@@ -6,3 +6,4 @@
 
 #include "noGrowthMemoryResource.h"
 #include "freeListMemoryResource.h"
+#include "lockedMemoryResource.h"

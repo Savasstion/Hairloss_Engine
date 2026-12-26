@@ -56,7 +56,7 @@
 				<tr><td>Each job goes to one worker, one time.</td><td>A job that runs two times decrements its counter two times. <code>FinishJob</code> then logs "Counter was already 0".</td></tr>
 				<tr><td>The empty check in <code>HasWork</code> sees each push that came before the seq_cst fence in <code>WakeWorkers</code>.</td><td><code>SleepUntilWork</code> uses this check to prevent a lost wake-up (chapter 10). If it is wrong, a worker sleeps while a job waits.</td></tr>
 				<tr><td>No push or pop blocks the thread. A push can fail when the scheduler is full.</td><td>A worker must never block. <code>RunJobs</code> keeps its spin and its warning for a full queue.</td></tr>
-				<tr><td>All memory comes from <code>Initialize</code>. After it, nothing allocates.</td><td>The allocators are not thread-safe (chapter 11).</td></tr>
+				<tr><td>All memory comes from <code>Initialize</code>. After it, nothing allocates.</td><td>The heap is <code>MONOTONIC</code>, so it never gets memory back. Each allocation also takes the lock of the heap.</td></tr>
 				<tr><td>A job that waits for a long time must run in the end.</td><td>If it never runs, the code that waits for it never continues.</td></tr>
 				<tr><td>The worker loop still takes a ready fiber before a new job.</td><td>A ready fiber holds a job that already started. If it runs first, jobs end and fibers come back to the pool (chapter 9).</td></tr>
 				<tr><td>New <code>JobDecl</code> members use 0 as the default.</td><td>The engine brace-initializes each desc. Then all current <code>RunJobs</code> calls stay correct with no change.</td></tr>

@@ -49,7 +49,7 @@
 				<path class="rt" d="M940 194H952V418H944" marker-end="url(#ahr)"/>
 				<text class="s" x="760" y="360" text-anchor="end">the heap is full</text>
 			</svg>
-			<figcaption>The allocator supplies the memory of the heap through <code>std::pmr</code>. The magenta route occurs only if the heap is full.</figcaption>
+			<figcaption>The allocator supplies the memory of the heap through <code>std::pmr</code>, with a lock around its resource. The magenta route occurs only if the heap is full.</figcaption>
 		</figure>
 	</div>
 </header>
@@ -61,8 +61,8 @@
 		<p>Before you use the module, read chapters 1, 2 and 4. Before you change the free list, read chapter 3.</p>
 		<div class="toc">
 			<a href="chapter01CpuHeap.html"><b class="n">1</b><span>The CPU heap</span><small>Create a heap, get its allocator and release it. What the win64 impl does.</small></a>
-			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, NewObject and DeleteObject, NewArray and DeleteArray, and how to add an allocator.</small></a>
-			<a href="chapter03MemoryResources.html"><b class="n">3</b><span>Memory resources</span><small>The best-fit free list, its block layout and the resource that never grows.</small></a>
+			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, threads, NewObject and DeleteObject, NewArray and DeleteArray, and how to add an allocator.</small></a>
+			<a href="chapter03MemoryResources.html"><b class="n">3</b><span>Memory resources</span><small>The best-fit free list, its block layout, the lock and the resource that never grows.</small></a>
 			<a href="chapter04Lifetimes.html"><b class="n">4</b><span>Lifetimes and teardown</span><small>When to call DeleteObject, when Reset is safe and what makes a dangling pointer.</small></a>
 		</div>
 	</div>
@@ -87,6 +87,7 @@
     └── memoryResource/                   <i>chapter 3</i>
         ├── memoryResourceIncludes.h / memoryResourceTypes.h
         ├── freeListMemoryResource.h / .cpp
+        ├── lockedMemoryResource.h / .cpp
         └── noGrowthMemoryResource.h / .cpp
 tests/
 ├── cpuHeapTest.cpp
@@ -103,6 +104,7 @@ tests/
 			<li>The <a href="../platformConfig/index.html#hub">platformConfig</a> hub reads this module before the OS and framework headers. Do not use OS types in the headers. OS calls go in <code>platform/&lt;tag&gt;/*.cpp</code>.</li>
 			<li><code>memoryTypes.h</code> forward-declares <code>CpuHeap</code>, <code>CpuHeapAllocator</code> and <code>FreeListNode</code>, because the compiler can read their users first.</li>
 			<li><code>CpuHeapFreeListAllocator</code> holds a <code>FreeListMemoryResource</code> by value. Because of this, <code>allocatorIncludes.h</code> includes <code>memoryResource/freeListMemoryResource.h</code> immediately before <code>cpuHeapFreeListAllocator.h</code>.</li>
+			<li>Each allocator also holds a <code>LockedMemoryResource</code> by value, and this holds an <code>AdaptiveLock</code>. Because of this, <code>memoryIncludes.h</code> includes the leaf headers <code>syncDefines.h</code> and <code>adaptiveLock.h</code>. It does not include <code>syncIncludes.h</code>: if a <code>.cpp</code> starts from that header, <code>#pragma once</code> skips it here, and the lock is not declared.</li>
 			<li><code>CpuHeap</code> has no <code>NewObject</code> template, because the compiler can read <code>cpuHeap.h</code> before the allocator headers.</li>
 			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason.</li>
 		</ul>

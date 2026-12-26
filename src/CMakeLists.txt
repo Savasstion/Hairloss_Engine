@@ -11,6 +11,7 @@ add_executable(${PROJECT_NAME}
 	memory/allocator/cpuHeapFreeListAllocator.cpp
 	memory/allocator/memoryResource/noGrowthMemoryResource.cpp
 	memory/allocator/memoryResource/freeListMemoryResource.cpp
+	memory/allocator/memoryResource/lockedMemoryResource.cpp
 	sync/adaptiveLock.cpp
 )
 
@@ -52,6 +53,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	memory/allocator/memoryResource/memoryResourceTypes.h
 	memory/allocator/memoryResource/noGrowthMemoryResource.h
 	memory/allocator/memoryResource/freeListMemoryResource.h
+	memory/allocator/memoryResource/lockedMemoryResource.h
 	sync/syncIncludes.h
 	sync/syncDefines.h
 	sync/adaptiveLock.h

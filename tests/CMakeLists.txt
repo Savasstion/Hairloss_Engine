@@ -9,6 +9,7 @@ add_executable(HairlossTest
 	../src/memory/allocator/cpuHeapFreeListAllocator.cpp
 	../src/memory/allocator/memoryResource/noGrowthMemoryResource.cpp
 	../src/memory/allocator/memoryResource/freeListMemoryResource.cpp
+	../src/memory/allocator/memoryResource/lockedMemoryResource.cpp
 	../src/sync/adaptiveLock.cpp
 	windowTest.cpp
 	cpuHeapTest.cpp

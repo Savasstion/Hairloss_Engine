@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top"><a href="index.html">memory module</a><span>Chapter 2 of 4</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 4</div><h1>Allocators</h1><p class="lead">An allocator decides how a heap gives memory and how it gets memory back. This chapter helps you to select one and to use it correctly.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>select <code>MONOTONIC</code> or <code>FREE_LIST</code></li><li>use <code>NewObject</code> and <code>DeleteObject</code> correctly</li><li>allocate an array with <code>NewArray</code> and free it with <code>DeleteArray</code></li><li>tell how the allocator classes work</li><li>add an allocator</li></ul></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 4</div><h1>Allocators</h1><p class="lead">An allocator decides how a heap gives memory and how it gets memory back. This chapter helps you to select one and to use it correctly.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>select <code>MONOTONIC</code> or <code>FREE_LIST</code></li><li>use <code>NewObject</code> and <code>DeleteObject</code> correctly</li><li>use one heap from many threads</li><li>allocate an array with <code>NewArray</code> and free it with <code>DeleteArray</code></li><li>tell how the allocator classes work</li><li>add an allocator</li></ul></div></div></div>
 <main>
 <section id="select">
 	<div class="wrap">
@@ -27,7 +27,27 @@
 				<tr><td>Overhead</td><td>Alignment only</td><td>16-byte header and alignment for each allocation</td></tr>
 			</tbody>
 		</table></div>
-		<p class="note">The two allocators have no locks. Do not use one heap from two threads at the same time.</p>
+		<p class="note">Many threads can allocate from one heap and free to it at the same time. See <a href="#threads">Threads</a>.</p>
+	</div>
+</section>
+
+<section id="threads">
+	<div class="wrap">
+		<h2>Threads</h2>
+		<p>Each allocator has one lock around its resource: the <a href="chapter03MemoryResources.html#locked"><code>LockedMemoryResource</code></a>. A thread that finds the lock closed spins for a short time, then waits in the OS until it is open. See the <a href="../sync/index.html">sync module</a>.</p>
+		<ul>
+			<li>The lock protects <code>NewObject</code>, <code>DeleteObject</code>, <code>NewArray</code>, <code>DeleteArray</code> and the memory of <code>std::pmr</code> containers on <code>GetMemoryResource()</code>.</li>
+			<li>Constructors and destructors run outside the lock. Because of this, an object can allocate from the same heap in its constructor.</li>
+			<li>The lock does not protect the objects. Two threads that change one object or one container need their own lock.</li>
+			<li>Call <code>Reset()</code> and <code>Release()</code> only when no other thread uses the heap. They make all allocations invalid, and a lock cannot prevent this.</li>
+			<li>All threads share the one lock. For many small allocations on many threads, give each thread its own heap, or allocate one array before the threads start.</li>
+		</ul>
+		<div class="tests"><b>Tests</b>
+			<ul>
+				<li>CpuHeapFreeListAllocator Allocates And Frees On Many Threads: no block has two owners, and all blocks merge again</li>
+				<li>CpuHeapBumpAllocator Allocates On Many Threads: no address goes to two threads</li>
+			</ul>
+		</div>
 	</div>
 </section>
 
@@ -89,6 +109,7 @@ pAllocator-&gt;DeleteArray(pIndices, 256);			<span class="c">// the same count</
 		<ul>
 			<li><code>CpuHeapBumpAllocator</code> owns a <code>std::pmr::monotonic_buffer_resource</code>. A std resource gets its buffer only at construction. Because of this, <code>Initialize</code>, <code>Reset</code> and <code>Release</code> make it again in place with <code>std::destroy_at</code> and <code>std::construct_at</code>. The MSVC <code>release()</code> does not move back to the start of the initial buffer.</li>
 			<li><code>CpuHeapFreeListAllocator</code> owns our <code>FreeListMemoryResource</code>, which has its own <code>Initialize</code>, <code>Reset</code> and <code>Release</code>. See <a href="chapter03MemoryResources.html">chapter 3</a>.</li>
+			<li>Each subclass also owns a <code>LockedMemoryResource</code> around that resource. <code>GetMemoryResource()</code> returns it, so all allocations use the lock.</li>
 		</ul>
 	</div>
 </section>
@@ -99,6 +120,7 @@ pAllocator-&gt;DeleteArray(pIndices, 256);			<span class="c">// the same count</
 		<ol class="seq">
 			<li>Add a value to <code>AllocatorType</code>, before <code>UNDEFINED</code>.</li>
 			<li>Add a <code>final</code> subclass of <code>CpuHeapAllocator</code> in <code>allocator/</code>. Use <code>GetNoGrowthMemoryResource()</code> as the upstream.</li>
+			<li>Put a <code>LockedMemoryResource</code> around its resource, and return it from <code>GetMemoryResource()</code>.</li>
 			<li>In its <code>Initialize</code>, call <code>BeginInitialize</code> first and set <code>m_isInitialized</code> last.</li>
 			<li>Include its header in <code>allocatorIncludes.h</code>.</li>
 			<li>Add a <code>case</code> to <code>CpuHeap::CreateAllocator</code>.</li>
@@ -110,13 +132,14 @@ pAllocator-&gt;DeleteArray(pIndices, 256);			<span class="c">// the same count</
 				<li>Use <code>MONOTONIC</code> for data that you free all at the same time. Use <code>FREE_LIST</code> for all other objects.</li>
 				<li>Give <code>DeleteObject</code> and <code>DeleteArray</code> the exact type.</li>
 				<li><code>DeleteArray</code> needs the same count as <code>NewArray</code>.</li>
-				<li>One heap is not safe for two threads.</li>
+				<li>Many threads can use one heap. <code>Reset()</code> and <code>Release()</code> need that no other thread uses it.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Does <code>DeleteObject</code> do nothing on a <code>MONOTONIC</code> heap?</summary><p>No. It runs the destructor and sets the pointer to <code>nullptr</code>. Only the memory stays in use until <code>Reset()</code>.</p></details>
 			<details><summary>Why must a polymorphic class be <code>final</code>?</summary><p>Then a pointer to the class always points to that exact type, and <code>DeleteObject</code> frees the correct size.</p></details>
+			<details><summary>Why can a constructor allocate from the same heap?</summary><p>The lock is open again before the constructor runs. If it was closed, the thread would wait for itself.</p></details>
 			<details><summary>Why does NewArray check SIZE_MAX / sizeof(T)?</summary><p>The allocator gets <code>count * sizeof(T)</code> bytes. A larger count makes this product overflow, and the allocator then gives too little memory.</p></details>
 			<details><summary>Why is CheckArrayCount not a template in the header?</summary><p>It logs, and templates in this header cannot call the log functions. The compiler can read the header before <code>logging.h</code>.</p></details>
 		</div>

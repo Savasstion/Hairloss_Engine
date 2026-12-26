@@ -185,3 +185,42 @@ TEST_CASE("CpuHeapBumpAllocator DeleteArray After Release Still Destroys", "[mem
 	REQUIRE(pArray == nullptr);
 	REQUIRE(destructedCount == 4);
 }
+
+TEST_CASE("CpuHeapBumpAllocator Allocates On Many Threads", "[memory]")
+{
+	constexpr u32 threadCount		= 4;
+	constexpr u32 objectsPerThread	= 10000;
+
+	TestCpuHeap testHeap(MB(1));
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	std::atomic<u32> badValueCount = 0;
+
+	std::thread threads[threadCount];
+	for (u32 threadIndex = 0; threadIndex < threadCount; ++threadIndex)
+	{
+		threads[threadIndex] = std::thread([pAllocator, &badValueCount, threadIndex]()
+		{
+			std::vector<u64*> objects(objectsPerThread);
+			for (u32 objectIndex = 0; objectIndex < objectsPerThread; ++objectIndex)
+			{
+				objects[objectIndex] = pAllocator->NewObject<u64>(static_cast<u64>(threadIndex) * objectsPerThread + objectIndex);
+			}
+
+			// An address that two threads got holds only the last value
+			for (u32 objectIndex = 0; objectIndex < objectsPerThread; ++objectIndex)
+			{
+				if (*objects[objectIndex] != static_cast<u64>(threadIndex) * objectsPerThread + objectIndex)
+				{
+					badValueCount.fetch_add(1, std::memory_order_relaxed);
+				}
+			}
+		});
+	}
+
+	for (std::thread& thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(badValueCount.load() == 0);
+}

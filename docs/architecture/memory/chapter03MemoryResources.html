@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Memory resources · memory module</title>
-<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: Memory resources. The best-fit free list, its block layout and the resource that never grows.">
+<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: Memory resources. The best-fit free list, its block layout, the lock and the resource that never grows.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top"><a href="index.html">memory module</a><span>Chapter 3 of 4</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 3 of 4</div><h1>Memory resources</h1><p class="lead">A memory resource is the pmr object that finds the bytes. This chapter explains the two resources that the engine owns.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what is in a free block and in an allocated block</li><li>tell how a block splits and merges</li><li>tell what occurs if a heap is full</li></ul></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 3 of 4</div><h1>Memory resources</h1><p class="lead">A memory resource is the pmr object that finds the bytes. This chapter explains the three resources that the engine owns.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what is in a free block and in an allocated block</li><li>tell how a block splits and merges</li><li>tell what occurs if a heap is full</li><li>tell what the lock protects</li></ul></div></div></div>
 <main>
 <section id="freelist">
 	<div class="wrap">
@@ -56,6 +56,18 @@
 	</div>
 </section>
 
+<section id="locked">
+	<div class="wrap">
+		<h2>LockedMemoryResource</h2>
+		<p>This resource puts an <a href="../sync/index.html"><code>AdaptiveLock</code></a> around a different resource that it does not own. It holds the lock for one allocate or one free. The other resources have no lock.</p>
+		<ul>
+			<li>Each allocator owns one. <code>GetMemoryResource()</code> returns it, and not the resource below it.</li>
+			<li><code>GetFreeBytes()</code>, <code>GetFreeBlockCount()</code> and <code>Reset()</code> do not use the lock. Call them only when no other thread uses the heap.</li>
+			<li>On a <code>FREE_LIST</code> heap, the lock is held while the function goes through the free list. With many free blocks, the other threads wait longer.</li>
+		</ul>
+	</div>
+</section>
+
 <section id="nogrowth">
 	<div class="wrap">
 		<h2>NoGrowthMemoryResource</h2>
@@ -66,6 +78,7 @@
 			<ul>
 				<li>Best fit finds the smallest free block that is large enough.</li>
 				<li>The list is in address order, so a free can merge the blocks next to it.</li>
+				<li>The lock is in its own resource, so that all allocators use the same code for it.</li>
 				<li>A full heap stops the program. Select a sufficient capacity.</li>
 			</ul>
 		</div>
