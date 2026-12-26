@@ -7,10 +7,12 @@
 // Workers: worker i runs only on the available core i. Worker 0 shares the first core with the main thread.
 // RunJobs(): safe from jobs and from other threads. *ppCounter gets a counter from the pool.
 // WaitForCounter(): in a job, the fiber goes on the wait list of the counter and the worker runs other jobs. On other threads, the thread blocks.
+// LockJobMutex(): in a job, the fiber goes on the wait list of the mutex if a different job holds it. On other threads, the thread blocks.
 // Worker loop: a ready fiber first, then a new job. A job that sets a counter to the target of a fiber pushes that fiber to m_readyFibers.
 // Idle workers spin for workerIdleSpinCount loops, then sleep on m_wakeEpoch. A push to the job queue or the ready queue wakes them.
-// m_pFiberWaiters: one wait list entry for each fiber. The lock of a counter protects the entries of the fibers on its list.
+// m_pFiberWaiters: one wait list entry for each fiber. The lock of a counter or a job mutex protects the entries of the fibers on its list.
 // Fiber pool: a wait needs a free fiber or a ready fiber. If all workers wait for one and none can come, the job system logs and aborts.
+// m_fiberWaitEpoch: changes when a worker starts to wait for a fiber, and when a thread outside the job system unlocks a job mutex
 // Release(): stops and joins the workers. Call it only when no job runs. Call it before you release the heap of the allocator.
 // If Initialize() fails, delete the object. Do not call Initialize() again.
 class JobSystem
@@ -31,6 +33,8 @@ public:
 	std::atomic<b8> m_isQuitRequested;
 	std::atomic<u32> m_sleepingWorkerCount;
 	std::atomic<u32> m_fiberWaitWorkerCount;	// workers in AcquireNextFiber
+	std::atomic<u64> m_fiberWaitEpoch;
+	std::atomic<u32> m_threadLockCount;		// job mutexes that threads outside the job system hold
 	std::atomic<u32> m_wakeEpoch;			// changes at each wake-up
 	std::atomic<u32> m_startReportCount;	// workers that reported their start
 	std::atomic<u32> m_startFailCount;
@@ -48,6 +52,9 @@ public:
 	b8 WaitForCounter(JobCounter* pCounter, const u32 targetValue);
 	b8 WaitForCounterAndFree(JobCounter*& pCounter, const u32 targetValue);
 	b8 FreeCounter(JobCounter*& pCounter);
+	b8 LockJobMutex(JobMutex* pMutex);
+	b8 TryLockJobMutex(JobMutex* pMutex);
+	b8 UnlockJobMutex(JobMutex* pMutex);
 	u32 GetWorkerThreadCount() const;
 	u32 GetWorkerCoreIndex(const u32 workerIndex) const;
 	u32 GetSleepingWorkerCount() const;
@@ -64,9 +71,11 @@ private:
 	b8 HasWork() const;
 	void SleepUntilWork();
 	void WakeWorkers(const u32 wakeCount);
-	u32 AcquireNextFiber(b8& isReadyFiber);
+	u32 AcquireNextFiber(const FiberWaitTarget& waitTarget, b8& isReadyFiber);
+	void EnterFiberWait();
+	b8 IsWaitDone(const FiberWaitTarget& waitTarget) const;
 	void ReturnNextFiber(const u32 fiberIndex, const b8 isReadyFiber);
-	b8 IsFiberPoolDeadlocked() const;
+	b8 IsFiberPoolDeadlocked(const u64 fiberWaitEpoch) const;
 	b8 ReleaseFiberToPool(const u32 fiberIndex);
 	void PushToPool(MpmcQueue<u32>& poolQueue, const u32 index);
 	b8 CreateFibers(const u32 fiberCount, const u64 stackSizeInBytes);
@@ -75,6 +84,8 @@ private:
 	b8 WaitForWorkerStart();
 	void ReportWorkerStart(const b8 isStarted);
 	b8 WaitForCounterOnThread(JobCounter* pCounter, const u32 targetValue);
+	b8 LockJobMutexOnThread(JobMutex* pMutex);
+	void CountThreadUnlock();
 };
 
 // Worker index of the current thread. invalidWorkerIndex on threads outside the job system.

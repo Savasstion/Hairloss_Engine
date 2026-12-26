@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Write jobs · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Write jobs. A small example app that uses the public functions, the job rules and the CMake changes.">
+<title>Write jobs · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Write jobs. A small example app that uses the public functions, and the job rules.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 11 of 14 · Use and check</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 11 of 14 · Use and check</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 11 of 14</div><h1>Write jobs</h1><p class="lead">This chapter shows the job system from the outside. A small example app starts it, runs jobs and stops it. Then the chapter gives the rules that each job must follow.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>start and stop a job system</li><li>start jobs from the main thread and from a different job</li><li>select the correct wait function</li><li>name the job rules and the reason for each rule</li></ul></div></div></div>
 <main>
 <section id="use">
 	<div class="wrap">
 		<h2>Example: jobs in an app</h2>
 		<p>A job is a function with the <code>JobEntryPoint</code> signature. Its parameter points to the data of one job. This example app has 64 numbers. In each frame, its jobs multiply each number by 2.</p>
-		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. It was compiled and run one time on win64, in phase 4.</p>
+		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. It was compiled and run on win64.</p>
 		<div class="tbl"><table>
 			<thead><tr><th>Step</th><th>Where</th><th>Functions</th></tr></thead>
 			<tbody>
@@ -29,7 +29,7 @@
 				<tr><td>5. Stop</td><td>Main thread</td><td><code>DeleteObject</code>, which calls <code>Release</code></td></tr>
 			</tbody>
 		</table></div>
-		<div class="code"><header><span>Example only (do not implement): data of the app</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. Not part of the plan.</span>
+		<div class="code"><header><span>Example only (do not implement): data of the app</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. Not in src/.</span>
 
 <span class="c">// Data of the example app</span>
 <span class="c">// m_jobSystemHeap: only the job system uses it</span>
@@ -168,7 +168,7 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 				<tr><td>Do not use OS sync objects in jobs: mutex, condition variable, semaphore, <code>Sleep</code>.</td><td>They block the worker and its core. An OS mutex also belongs to one thread, and the fiber can continue on a different thread.</td></tr>
 				<tr><td>Do not do I/O that blocks in jobs. Use an I/O thread that reads data and starts a job.</td><td>The worker blocks. Naughty Dog keeps I/O on system threads.</td></tr>
 				<tr><td>Use <a href="../sync/index.html#rules"><code>AdaptiveLock</code></a> only for short sections. Do not call <code>WaitForCounter</code> while you hold it.</td><td>The fiber can stop with the lock held. Other workers then wait for a fiber that cannot continue.</td></tr>
-				<tr><td>For a long section, use a <code>JobMutex</code> (chapter 13, phase 5). Until phase 5, keep sections short.</td><td>A job that waits for a job mutex stops as a fiber, and its worker runs other jobs.</td></tr>
+				<tr><td>For a long section, use a <code>JobMutex</code> (<a href="chapter13JobMutex.html">chapter 13</a>).</td><td>A job that waits for a job mutex stops as a fiber, and its worker runs other jobs.</td></tr>
 				<tr><td>Do not call <code>Reset()</code> or <code>Release()</code> on a heap that a job uses. Allocate the data of many small jobs before <code>RunJobs</code>.</td><td>Jobs can allocate from one heap at the same time, but <a href="../memory/chapter02Allocators.html#threads">all threads share its lock</a>.</td></tr>
 				<tr><td>Keep the data of <code>m_pParam</code> alive until the counter is 0.</td><td>The job reads it later, on a different thread.</td></tr>
 				<tr><td>Use 96 KiB of stack or less in a job. Put large data on a heap.</td><td>All fibers have one stack size, and the <a href="chapter04Fibers.html#stack">guard pages and the worker loop</a> use a part of it. A stack overflow stops the program.</td></tr>
@@ -181,17 +181,9 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 	</div>
 </section>
 
-<section id="cmake">
+<section id="check">
 	<div class="wrap">
-		<h2>CMake</h2>
-		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. The lists show only the planned files of the job mutex.</p>
-		<div class="code"><header><span>src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># src/CMakeLists.txt: add_executable(...)</span>
-	jobSystem/jobMutex.cpp
-
-<span class="c"># src/CMakeLists.txt: target_sources(...)</span>
-	jobSystem/jobMutex.h
-
-<span class="c"># tests/CMakeLists.txt: add the .cpp file above with the ../src/ prefix</span></code></pre></div>
+		<h2>Tests</h2>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Job System Runs One Frame Job For Each Frame From A Non-Worker Thread: a frame loop on the main thread</li>
@@ -217,8 +209,8 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10IdleWorkers.html"><small>Previous · Chapter 10</small>Idle workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12TestsAndRoadmap.html"><small>Next · Chapter 12</small>Tests and roadmap</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10IdleWorkers.html"><small>Previous · Chapter 10</small>Idle workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12Tests.html"><small>Next · Chapter 12</small>Tests</a></nav>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

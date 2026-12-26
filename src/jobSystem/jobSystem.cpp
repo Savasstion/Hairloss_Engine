@@ -34,6 +34,8 @@ b8 JobSystem::Clear()
 	m_isQuitRequested.store(false, std::memory_order_relaxed);
 	m_sleepingWorkerCount.store(0, std::memory_order_relaxed);
 	m_fiberWaitWorkerCount.store(0, std::memory_order_relaxed);
+	m_fiberWaitEpoch.store(0, std::memory_order_relaxed);
+	m_threadLockCount.store(0, std::memory_order_relaxed);
 	m_wakeEpoch.store(0, std::memory_order_relaxed);
 	m_startReportCount.store(0, std::memory_order_relaxed);
 	m_startFailCount.store(0, std::memory_order_relaxed);
@@ -394,7 +396,7 @@ b8 JobSystem::RunJobs(const JobDecl* pJobDecls, const u32 jobCount, JobCounter**
 // In a job: the fiber goes on the wait list of the counter, and the worker continues on a different fiber. No thread blocks.
 // The wait list has no limit: it links the fibers through m_pFiberWaiters.
 // On other threads: the thread blocks with std::atomic::wait.
-// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it.
+// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it. You can hold a JobMutex.
 b8 JobSystem::WaitForCounter(JobCounter* pCounter, const u32 targetValue)
 {
 	if (!pCounter)
@@ -420,7 +422,14 @@ b8 JobSystem::WaitForCounter(JobCounter* pCounter, const u32 targetValue)
 
 	// Take the next fiber before the lock, so that the lock is short
 	b8 isReadyFiber = false;
-	const u32 nextFiberIndex = AcquireNextFiber(isReadyFiber);
+	const FiberWaitTarget waitTarget{ pCounter, targetValue, nullptr };
+	const u32 nextFiberIndex = AcquireNextFiber(waitTarget, isReadyFiber);
+
+	// The counter reached the target while no fiber was free
+	if (nextFiberIndex == invalidFiberIndex)
+	{
+		return true;
+	}
 
 	pCounter->m_lock.Lock();
 	if (pCounter->GetValue() <= targetValue)
@@ -505,6 +514,186 @@ b8 JobSystem::FreeCounter(JobCounter*& pCounter)
 	pCounter = nullptr;
 
 	PushToPool(m_freeCounters, poolIndex);
+
+	return true;
+}
+
+// Locks the job mutex. Fast path: one compare-exchange if the mutex is unlocked.
+// In a job: if a different job holds the mutex, the fiber goes to the end of the wait list. The worker continues on a different fiber.
+// UnlockJobMutex() gives the mutex directly to the first fiber on the list. So, when the fiber resumes, it holds the mutex.
+// On other threads: the thread blocks with std::atomic::wait.
+// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it.
+b8 JobSystem::LockJobMutex(JobMutex* pMutex)
+{
+	if (!pMutex)
+	{
+		DebugLogError(
+			"{}: Job mutex is nullptr",
+			__FUNCTION__
+		);
+
+		return false;
+	}
+
+	// Fast path
+	if (TryLockJobMutex(pMutex))
+	{
+		return true;
+	}
+
+	if (!IsWorkerThread())
+	{
+		return LockJobMutexOnThread(pMutex);
+	}
+
+	// Take the next fiber before the lock, so that the lock is short
+	b8 isReadyFiber = false;
+	const FiberWaitTarget waitTarget{ nullptr, 0, pMutex };
+	u32 nextFiberIndex = AcquireNextFiber(waitTarget, isReadyFiber);
+
+	// The mutex was unlocked while no fiber was free. A different job can take it first.
+	while (nextFiberIndex == invalidFiberIndex)
+	{
+		if (TryLockJobMutex(pMutex))
+		{
+			return true;
+		}
+
+		nextFiberIndex = AcquireNextFiber(waitTarget, isReadyFiber);
+	}
+
+	pMutex->m_lock.Lock();
+	if (TryLockJobMutex(pMutex))
+	{
+		pMutex->m_lock.Unlock();
+		ReturnNextFiber(nextFiberIndex, isReadyFiber);
+
+		return true;
+	}
+
+	// Add this fiber to the end of the wait list
+	WorkerState& workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	const u32 currentFiberIndex	= workerState.m_currentFiberIndex;
+
+	m_pFiberWaiters[currentFiberIndex] = JobWaiter
+	{
+		0,
+		invalidFiberIndex
+	};
+
+	if (pMutex->m_lastWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex->m_firstWaiterFiberIndex = currentFiberIndex;
+	}
+	else
+	{
+		m_pFiberWaiters[pMutex->m_lastWaiterFiberIndex].m_nextFiberIndex = currentFiberIndex;
+	}
+
+	pMutex->m_lastWaiterFiberIndex = currentFiberIndex;
+
+	// The next fiber unlocks the wait list. Only then can UnlockJobMutex see this fiber and resume it.
+	workerState.m_switchAction		= FiberSwitchAction::UNLOCK_JOB_MUTEX;
+	workerState.m_pSwitchJobMutex	= pMutex;
+
+	SwitchToPoolFiber(nextFiberIndex);
+
+	// Resumed by a worker, possibly a different one: this job holds the mutex
+	return true;
+}
+
+// Locks the job mutex only if it is unlocked. It never waits.
+// A thread outside the job system counts itself before it takes the mutex. So a worker that sees the locked mutex also sees the count.
+b8 JobSystem::TryLockJobMutex(JobMutex* pMutex)
+{
+	if (!pMutex)
+	{
+		DebugLogError(
+			"{}: Job mutex is nullptr",
+			__FUNCTION__
+		);
+
+		return false;
+	}
+
+	const b8 isOutsideThread = !IsWorkerThread();
+	if (isOutsideThread)
+	{
+		m_threadLockCount.fetch_add(1);
+	}
+
+	u32 expectedState = 0;
+	const b8 isLocked = pMutex->m_lockState.compare_exchange_strong(expectedState, 1, std::memory_order_acq_rel, std::memory_order_acquire);
+	if (!isLocked && isOutsideThread)
+	{
+		m_threadLockCount.fetch_sub(1);
+	}
+
+	return isLocked;
+}
+
+// Unlocks the job mutex. Call it only from the job or the thread that holds it.
+// If a fiber waits, the mutex stays locked and goes to that fiber. The fiber goes to the ready queue.
+// The direct hand-off makes sure that a different job cannot take the mutex first. So a fiber does not wait two times.
+// If no fiber waits, the mutex unlocks and the threads outside the job system wake up. A job can still take it before them.
+// The function does not use the mutex after the wait list unlock. The new holder can destroy it then.
+b8 JobSystem::UnlockJobMutex(JobMutex* pMutex)
+{
+	if (!pMutex)
+	{
+		DebugLogError(
+			"{}: Job mutex is nullptr",
+			__FUNCTION__
+		);
+
+		return false;
+	}
+
+	pMutex->m_lock.Lock();
+
+	if (!pMutex->IsLocked())
+	{
+		pMutex->m_lock.Unlock();
+
+		LogError(
+			"{}: Job mutex is not locked",
+			__FUNCTION__
+		);
+
+		return false;
+	}
+
+	// No fiber waits: unlock
+	const u32 readyFiberIndex = pMutex->m_firstWaiterFiberIndex;
+	if (readyFiberIndex == invalidFiberIndex)
+	{
+		pMutex->m_lockState.store(0, std::memory_order_release);
+		if (pMutex->m_externalWaiterCount > 0)
+		{
+			pMutex->m_lockState.notify_all();
+		}
+
+		pMutex->m_lock.Unlock();
+		CountThreadUnlock();
+
+		return true;
+	}
+
+	// Hand-off: remove the first fiber. m_lockState stays 1.
+	JobWaiter& waiter				= m_pFiberWaiters[readyFiberIndex];
+	pMutex->m_firstWaiterFiberIndex	= waiter.m_nextFiberIndex;
+	waiter.m_nextFiberIndex			= invalidFiberIndex;
+	if (pMutex->m_firstWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex->m_lastWaiterFiberIndex = invalidFiberIndex;
+	}
+
+	pMutex->m_lock.Unlock();
+
+	// Do not use pMutex after the unlock. The fiber is off the list and fully switched out, so the push is safe here.
+	PushToPool(m_readyFibers, readyFiberIndex);
+	CountThreadUnlock();
+	WakeWorkers(1);
 
 	return true;
 }
@@ -697,6 +886,20 @@ void JobSystem::RunSwitchAction()
 
 		workerState.m_pSwitchCounter->m_lock.Unlock();
 		break;
+	case FiberSwitchAction::UNLOCK_JOB_MUTEX:
+		if (!workerState.m_pSwitchJobMutex)
+		{
+			LogError(
+				"{}: Worker {} has UNLOCK_JOB_MUTEX but no job mutex",
+				__FUNCTION__,
+				workerState.m_workerIndex
+			);
+
+			break;
+		}
+
+		workerState.m_pSwitchJobMutex->m_lock.Unlock();
+		break;
 	default:
 		break;
 	}
@@ -704,6 +907,7 @@ void JobSystem::RunSwitchAction()
 	workerState.m_switchAction		= FiberSwitchAction::NONE;
 	workerState.m_switchFiberIndex	= invalidFiberIndex;
 	workerState.m_pSwitchCounter	= nullptr;
+	workerState.m_pSwitchJobMutex	= nullptr;
 }
 
 // Switches this worker to the pool fiber targetFiberIndex.
@@ -732,7 +936,7 @@ void JobSystem::SwitchToPoolFiber(const u32 targetFiberIndex)
 	RunSwitchAction();
 }
 
-// Resumes a fiber whose counter reached its target. The current fiber goes back to the pool after the switch.
+// Resumes a fiber whose wait is complete. The current fiber goes back to the pool after the switch.
 b8 JobSystem::TryResumeReadyFiber()
 {
 	u32 readyFiberIndex = invalidFiberIndex;
@@ -882,10 +1086,10 @@ void JobSystem::WakeWorkers(const u32 wakeCount)
 // Takes the next fiber for a wait: a free fiber first, then a ready fiber.
 // A ready fiber continues its own job after the switch, and it does the switch action of this worker.
 // If both queues are empty, it logs one time and spins. Jobs on other workers can free or ready a fiber.
-// m_fiberWaitWorkerCount counts only workers that hold no fiber. A worker leaves the count before it pops.
-// If all workers are in the count and both queues stay empty, no job can run again. Then it logs and aborts.
-// Fix: increase the fiber count, or make fewer jobs wait at the same time.
-u32 JobSystem::AcquireNextFiber(b8& isReadyFiber)
+// Returns invalidFiberIndex if the wait is done while it spins. Then the job needs no other fiber.
+// m_fiberWaitWorkerCount counts only workers that hold no next fiber. A worker leaves the count before it pops.
+// If no job can continue, it logs and aborts. Fix: increase the fiber count, or make fewer jobs wait at the same time.
+u32 JobSystem::AcquireNextFiber(const FiberWaitTarget& waitTarget, b8& isReadyFiber)
 {
 	u32 fiberIndex	= invalidFiberIndex;
 	isReadyFiber	= false;
@@ -896,12 +1100,20 @@ u32 JobSystem::AcquireNextFiber(b8& isReadyFiber)
 		return fiberIndex;
 	}
 
-	m_fiberWaitWorkerCount.fetch_add(1);
+	EnterFiberWait();
 
-	b8 isEmptyLogged		= false;
-	u32 deadlockCheckCount	= 0;
+	b8 isEmptyLogged = false;
 	while (true)
 	{
+		// Read the epoch before the checks. The checks are then valid for this epoch.
+		const u64 fiberWaitEpoch = m_fiberWaitEpoch.load();
+		if (IsWaitDone(waitTarget))
+		{
+			m_fiberWaitWorkerCount.fetch_sub(1);
+
+			return invalidFiberIndex;
+		}
+
 		if (!m_freeFibers.IsEmpty() || !m_readyFibers.IsEmpty())
 		{
 			m_fiberWaitWorkerCount.fetch_sub(1);
@@ -919,8 +1131,7 @@ u32 JobSystem::AcquireNextFiber(b8& isReadyFiber)
 			}
 
 			// A different worker took the fiber first
-			m_fiberWaitWorkerCount.fetch_add(1);
-			deadlockCheckCount = 0;
+			EnterFiberWait();
 
 			continue;
 		}
@@ -935,8 +1146,8 @@ u32 JobSystem::AcquireNextFiber(b8& isReadyFiber)
 			isEmptyLogged = true;
 		}
 
-		deadlockCheckCount = IsFiberPoolDeadlocked() ? deadlockCheckCount + 1 : 0;
-		if (deadlockCheckCount >= fiberDeadlockConfirmCount)
+		m_pWorkerStates[GetCurrentWorkerIndex()].m_checkedWaitEpoch.store(fiberWaitEpoch);
+		if (IsFiberPoolDeadlocked(fiberWaitEpoch))
 		{
 			LogError(
 				"{}: Fiber pool deadlock. All {} workers wait for a fiber, and no fiber is free or ready. Fiber count: {}",
@@ -950,6 +1161,25 @@ u32 JobSystem::AcquireNextFiber(b8& isReadyFiber)
 
 		CpuPause();
 	}
+}
+
+// Adds this worker to the workers that wait for a fiber.
+// The new epoch makes the earlier checks of the other workers not valid, because this worker possibly ended their waits.
+void JobSystem::EnterFiberWait()
+{
+	m_fiberWaitWorkerCount.fetch_add(1);
+	m_fiberWaitEpoch.fetch_add(1);
+}
+
+// True if the counter reached its target or the job mutex is unlocked
+b8 JobSystem::IsWaitDone(const FiberWaitTarget& waitTarget) const
+{
+	if (waitTarget.m_pCounter)
+	{
+		return waitTarget.m_pCounter->GetValue() <= waitTarget.m_targetValue;
+	}
+
+	return !waitTarget.m_pMutex->IsLocked();
 }
 
 // Gives back a fiber from AcquireNextFiber that the wait did not use.
@@ -967,19 +1197,26 @@ void JobSystem::ReturnNextFiber(const u32 fiberIndex, const b8 isReadyFiber)
 	WakeWorkers(1);
 }
 
-// True if all workers spin in AcquireNextFiber with no fiber, and the free and ready queues are empty.
-// Only a worker outside the count can free or ready a fiber. So, when this is true, it stays true.
-// AcquireNextFiber still asks for fiberDeadlockConfirmCount results in a row.
-b8 JobSystem::IsFiberPoolDeadlocked() const
+// True if no job can continue: all workers wait for a fiber, and each found no fiber and no end of its wait in this epoch.
+// The epoch changes when a worker starts to wait. So all checks of the current epoch are later than the last work of each worker.
+// A thread outside the job system can also end a wait, if it holds a job mutex. Then this is not a deadlock.
+// The epoch read at the end makes sure that no worker left and came back during the checks.
+b8 JobSystem::IsFiberPoolDeadlocked(const u64 fiberWaitEpoch) const
 {
 	if (m_fiberWaitWorkerCount.load() != m_workerThreadCount)
 	{
 		return false;
 	}
 
-	std::atomic_thread_fence(std::memory_order_seq_cst);
+	for (u32 workerIndex = 0; workerIndex < m_workerThreadCount; ++workerIndex)
+	{
+		if (m_pWorkerStates[workerIndex].m_checkedWaitEpoch.load() != fiberWaitEpoch)
+		{
+			return false;
+		}
+	}
 
-	return m_freeFibers.IsEmpty() && m_readyFibers.IsEmpty();
+	return m_fiberWaitWorkerCount.load() == m_workerThreadCount && m_threadLockCount.load() == 0 && m_fiberWaitEpoch.load() == fiberWaitEpoch;
 }
 
 // Puts the fiber back in the free fiber queue. Fails only if the index is not valid.
@@ -1248,4 +1485,38 @@ b8 JobSystem::WaitForCounterOnThread(JobCounter* pCounter, const u32 targetValue
 	pCounter->m_externalWaiterCount.fetch_sub(1);
 
 	return true;
+}
+
+// Blocks a thread outside the job system until it holds the job mutex.
+// The thread counts itself as a waiter under the wait list lock. UnlockJobMutex() reads the count under the same lock, so no wake-up is lost.
+// A job can take the mutex between the wake-up and the next try. Then the thread waits again.
+b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
+{
+	pMutex->m_lock.Lock();
+	++pMutex->m_externalWaiterCount;
+
+	while (!TryLockJobMutex(pMutex))
+	{
+		pMutex->m_lock.Unlock();
+		pMutex->m_lockState.wait(1, std::memory_order_acquire);
+		pMutex->m_lock.Lock();
+	}
+
+	--pMutex->m_externalWaiterCount;
+	pMutex->m_lock.Unlock();
+
+	return true;
+}
+
+// Removes a job mutex from m_threadLockCount, if a thread outside the job system unlocked it. Call it after the unlock or the push.
+// The epoch changes before the count. So a worker that sees the lower count also sees that its earlier checks are not valid.
+void JobSystem::CountThreadUnlock()
+{
+	if (IsWorkerThread())
+	{
+		return;
+	}
+
+	m_fiberWaitEpoch.fetch_add(1);
+	m_threadLockCount.fetch_sub(1);
 }

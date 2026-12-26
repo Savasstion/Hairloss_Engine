@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Start and stop · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Start and stop. Initialize creates all memory and starts the workers. Release stops them and frees all.">
+<title>Start and stop · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Start and stop. Initialize creates all memory and starts the workers. Release stops them and frees all.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 7 of 14 · The job system</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 7 of 14 · The job system</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 7 of 14</div><h1>Start and stop</h1><p class="lead">Initialize makes all memory, creates the fibers and starts the workers. Release stops the workers and frees all. This chapter follows both, one function at a time.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>list the steps of Initialize in order</li><li>tell how a worker thread gets to its first pool fiber</li><li>tell how Initialize knows that all workers started</li><li>tell why Release frees nothing if a worker does not stop</li></ul></div></div></div>
 <main>
 <section id="create">
@@ -101,7 +101,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter06Data.html"><small>Previous · Chapter 6</small>The data of the job system</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter08WorkerLoop.html"><small>Next · Chapter 8</small>The worker loop</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

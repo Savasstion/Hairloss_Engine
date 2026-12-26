@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The data of the job system · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: The data of the job system. Counters, wait list entries, worker states and the class members. Where the memory comes from.">
+<title>The data of the job system · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: The data of the job system. Counters, wait list entries, worker states and the class members. Where the memory comes from.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 6 of 14 · The job system</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 6 of 14 · The job system</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 6 of 14</div><h1>The data of the job system</h1><p class="lead">Before the functions, learn the data. This chapter shows the constants, the plain structs, the counter and the members of JobSystem. It also shows how a wait list links fibers through one array, and where all memory comes from.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>name each member of JobSystem and its use</li><li>follow a wait list through m_pFiberWaiters</li><li>tell why the job system uses indices and not pointers</li><li>tell what Initialize allocates, and from where</li></ul></div></div></div>
 <main>
 <section id="defines">
@@ -26,7 +26,6 @@
 				<tr><td><code>defaultJobQueueCapacity</code></td><td class="n">4096</td><td>Jobs that can wait for a worker</td></tr>
 				<tr><td><code>defaultJobCounterCount</code></td><td class="n">1024</td><td>Counters in the pool</td></tr>
 				<tr><td><code>workerIdleSpinCount</code></td><td class="n">1024</td><td><code>CpuPause</code> loops before a worker sleeps (chapter 10)</td></tr>
-				<tr><td><code>fiberDeadlockConfirmCount</code></td><td class="n">4096</td><td>Checks in a row before the deadlock abort (chapter 9)</td></tr>
 				<tr><td><code>defaultJobSystemHeapCapacityInBytes</code></td><td class="n">1 MiB</td><td>Capacity for the heap of the job system</td></tr>
 			</tbody>
 		</table></div>
@@ -43,11 +42,12 @@
 				<tr><td><code>JobDecl</code></td><td>Entry point, parameter, debug name</td><td>The stack of the caller. <code>RunJobs</code> copies it.</td></tr>
 				<tr><td><code>JobQueueEntry</code></td><td>A <code>JobDecl</code> and its counter</td><td>The job queue</td></tr>
 				<tr><td><code>JobWaiter</code></td><td>Target value and next fiber on the same wait list</td><td><code>m_pFiberWaiters</code>, one for each fiber</td></tr>
-				<tr><td><code>WorkerState</code></td><td>Thread, thread fiber, core, current fiber, switch action</td><td><code>m_pWorkerStates</code>, one for each worker</td></tr>
-				<tr><td><code>FiberSwitchAction</code></td><td><code>NONE</code>, <code>FREE_FIBER</code>, <code>UNLOCK_COUNTER</code>, <code>UNLOCK_JOB_MUTEX</code> (planned, chapter 13)</td><td><code>WorkerState</code></td></tr>
+				<tr><td><code>WorkerState</code></td><td>Thread, thread fiber, core, current fiber, switch action, epoch of the last fiber wait check</td><td><code>m_pWorkerStates</code>, one for each worker</td></tr>
+				<tr><td><code>FiberSwitchAction</code></td><td><code>NONE</code>, <code>FREE_FIBER</code>, <code>UNLOCK_COUNTER</code>, <code>UNLOCK_JOB_MUTEX</code> (chapter 13)</td><td><code>WorkerState</code></td></tr>
+				<tr><td><code>FiberWaitTarget</code></td><td>The counter and target value, or the job mutex, that a job waits for</td><td>The stack of the wait function</td></tr>
 			</tbody>
 		</table></div>
-		<p>Only the fiber that runs on a worker reads or writes its <code>WorkerState</code>. So it needs no lock. But a fiber can move to a different worker during a wait. After each switch, the code must get the state again (chapter 8).</p>
+		<p>Only the fiber that runs on a worker reads or writes its <code>WorkerState</code>. So it needs no lock. One member is an atomic, because all workers read it: <code>m_checkedWaitEpoch</code>, for the deadlock check of chapter 9. But a fiber can move to a different worker during a wait. After each switch, the code must get the state again (chapter 8).</p>
 	</div>
 </section>
 
@@ -68,7 +68,7 @@
 <section id="list">
 	<div class="wrap">
 		<h2>A wait list with no extra memory</h2>
-		<p>A fiber waits for one counter at a time. So one <code>JobWaiter</code> for each fiber is enough. The planned job mutex of chapter 13 uses the same entries. The counter keeps the index of the first fiber. Each entry keeps the index of the next fiber. A wait list can hold all fibers, and it needs no allocation.</p>
+		<p>A fiber waits for one counter or one job mutex at a time. So one <code>JobWaiter</code> for each fiber is enough. The job mutex of chapter 13 uses the same entries. The counter keeps the index of the first fiber. Each entry keeps the index of the next fiber. A wait list can hold all fibers, and it needs no allocation.</p>
 		<figure class="fig">
 			<svg viewBox="0 0 800 244" role="img" aria-label="Counter c has value 3 and first fiber 5. Entry 5 of m_pFiberWaiters has target 0 and next fiber 2. Entry 2 has target 0 and next fiber invalid. So fibers 5 and 2 wait on counter c.">
 				<defs><marker id="wa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
@@ -117,7 +117,8 @@
 				<tr><td><code>m_pCounters</code>, <code>m_counterCount</code>, <code>m_freeCounters</code></td><td>The counter pool</td></tr>
 				<tr><td><code>m_isQuitRequested</code></td><td>Release sets it. Workers stop their loop.</td></tr>
 				<tr><td><code>m_sleepingWorkerCount</code>, <code>m_wakeEpoch</code></td><td>Idle sleep and wake-up (chapter 10)</td></tr>
-				<tr><td><code>m_fiberWaitWorkerCount</code></td><td>Workers that wait for a fiber (chapter 9)</td></tr>
+				<tr><td><code>m_fiberWaitWorkerCount</code>, <code>m_fiberWaitEpoch</code></td><td>Workers that wait for a fiber, and the deadlock check (chapter 9)</td></tr>
+				<tr><td><code>m_threadLockCount</code></td><td>Job mutexes that threads outside the job system hold (chapter 13)</td></tr>
 				<tr><td><code>m_startReportCount</code>, <code>m_startFailCount</code></td><td>Worker start reports (chapter 7)</td></tr>
 			</tbody>
 		</table></div>
@@ -141,7 +142,7 @@
 				<tr><td>Worker thread stacks</td><td class="n">L</td><td class="n">OS default</td><td>OS. Only the thread fiber uses it, at start and at stop.</td></tr>
 			</tbody>
 		</table></div>
-		<p>With 32 workers, the measured heap use is 165 KiB. The 1 MiB heap is large enough for each normal CPU.</p>
+		<p>With 32 workers, the measured heap use is 166 KiB. The 1 MiB heap is large enough for each normal CPU.</p>
 		<p>Each worker takes one fiber from the pool for its worker loop. <code>Initialize</code> fails if the pool has fewer than 2 fibers for each worker. With 64 workers, the win64 limit, 64 of the 128 fibers stay free for jobs.</p>
 		<div class="keys">
 			<h3>Key points</h3>
@@ -162,7 +163,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter05ThreadsAndCores.html"><small>Previous · Chapter 5</small>Worker threads and cores</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter07StartAndStop.html"><small>Next · Chapter 7</small>Start and stop</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

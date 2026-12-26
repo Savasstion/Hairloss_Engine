@@ -14,6 +14,7 @@ add_executable(HairlossTest
 	../src/jobSystem/jobSystem.cpp
 	../src/jobSystem/jobSystemThreadLocal.cpp
 	../src/jobSystem/jobCounter.cpp
+	../src/jobSystem/jobMutex.cpp
 	../src/jobSystem/fiber/fiber.cpp
 	../src/jobSystem/fiber/platform/win64/win64FiberImpl.cpp
 	../src/jobSystem/workerThread/workerThread.cpp

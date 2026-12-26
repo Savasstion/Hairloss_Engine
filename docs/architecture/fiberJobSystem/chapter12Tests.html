@@ -3,21 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tests and roadmap · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Tests and roadmap. What was tested, the test cases, the phases, the AGENTS.md changes and the references.">
+<title>Tests · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Tests. What was tested, the test cases, the parts that are not used and the references.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 12 of 14 · Use and check</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 12 of 14</div><h1>Tests and roadmap</h1><p class="lead">This chapter shows the tests and all test cases. Then it shows the phases of the work, the AGENTS.md changes, the Naughty Dog parts that are not in this plan and the references.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what the tests prove, and what they do not prove yet</li><li>name the five phases in order</li><li>find the sources of each idea</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 12 of 14 · Use and check</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 12 of 14</div><h1>Tests</h1><p class="lead">This chapter shows the tests and all test cases. Then it shows the Naughty Dog parts that the engine does not use, and the references.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what the tests prove, and what they do not prove</li><li>name the parts of the Naughty Dog system that the engine does not use</li><li>find the sources of each idea</li></ul></div></div></div>
 <main>
 <section id="tests">
 	<div class="wrap">
 		<h2>Tests</h2>
-		<p>All code of this guide first ran in a Linux test build, before it was in <code>src/</code>. That build uses the same files with two Linux test impls: <code>ucontext</code> fibers and <code>pthread</code> threads with core masks. A small Catch2 copy runs the cases. All checks below ran again after the change to L workers, and again after the job mutex of chapter 13.</p>
+		<h3>win64</h3>
+		<p>The tests ran with MSVC on Windows 11, with 12 logical cores. All 66 cases of the engine pass in Debug and in Release. In Release, 300 of 300 full runs passed, and 3000 of 3000 runs of the 11 wait and job mutex cases. 60 of 60 full runs in Debug and 60 of 60 runs of the job system cases on one core also passed. Four more checks ran one time: the app example of chapter 11, two fiber pool deadlocks that log and abort, and 20 s of job mutex use with an empty fiber pool.</p>
+		<h3>Linux test build</h3>
+		<p>The code first ran in a Linux test build, before it was in <code>src/</code>. That build had an earlier version of the deadlock check of <a href="chapter09Waiting.html#pool">chapter 9</a>, and it did not find the errors of that version. It used the same files with two Linux test impls: <code>ucontext</code> fibers and <code>pthread</code> threads with core masks. A small Catch2 copy ran the cases.</p>
 		<div class="tbl"><table>
 			<thead><tr><th>Check</th><th>Result</th></tr></thead>
 			<tbody>
@@ -32,7 +35,6 @@
 		</table></div>
 		<p>The test machine has 4 logical cores. Most cases ask for 4 workers or fewer, so each worker gets its own core. Only the 32-worker case repeats the cores and logs the warning. The core case uses the default count: 4 workers on cores 0 to 3, with worker 0 and the main thread on core 0.</p>
 		<p>On Linux, a new thread gets the core mask of the thread that creates it. Because of this, after the first job system case, the thread case of <a href="../dataStruct/index.html#code"><code>MpmcQueue</code></a> runs all its threads on one core. It takes about 2 s, not 80 ms, and it still passes. This is a hard case for <code>AdaptiveLock</code>. On Windows, a new thread gets the mask of the process.</p>
-		<p><b>win64:</b> phase 3 ran the 5 fiber and workerThread cases with MSVC on Windows 11. 300 of 300 runs in Release, 100 of 100 runs in Release on one core and 100 of 100 runs in Debug passed. Phase 4 ran all 60 cases of the engine, 15 of them for the job system. In Release, 300 of 300 full runs passed, and 3000 of 3000 runs of the 5 wait cases. 60 of 60 full runs in Debug and 60 of 60 runs of the job system cases on one core also passed. Two more checks ran one time: the app example of chapter 11, and a fiber pool deadlock, which logs and aborts.</p>
 		<h3>Cases</h3>
 		<div class="tbl"><table>
 			<thead><tr><th>File</th><th>Case</th><th>Checks</th></tr></thead>
@@ -53,49 +55,29 @@
 				<tr><td>jobSystemTest</td><td>Runs One Frame Job For Each Frame From A Non-Worker Thread</td><td>A frame loop on the main thread</td></tr>
 				<tr><td>jobSystemTest</td><td>Gives Data To Each Frame Job And Its Output Back To The Main Thread</td><td>Data written before RunJobs reaches the job, and its output reaches the main thread after the wait</td></tr>
 				<tr><td>jobSystemTest</td><td>Waits With An Empty Fiber Pool</td><td>4 fibers: a wait spins until a fiber is ready</td></tr>
+				<tr><td>jobSystemTest</td><td>Continues A Wait That Ends While No Fiber Is Free</td><td>All workers wait for a fiber. One wait is complete, so its job continues, and the job system does not abort.</td></tr>
 				<tr><td>jobSystemTest</td><td>Lets Many Fibers Wait For One Counter</td><td>64 fibers on one wait list with two targets</td></tr>
 				<tr><td>jobSystemTest</td><td>Keeps The Worker Index Correct After Waits</td><td>TLS after a move to a different worker</td></tr>
 				<tr><td>jobSystemTest</td><td>Locks Each Worker And The Main Thread To A Core</td><td>Default worker count, worker 0 on the core of the main thread, core of each worker before and after a wait</td></tr>
-				<tr><td>jobSystemTest</td><td>Job Mutex Locks And Unlocks On The Main Thread</td><td>Try-lock, lock, unlock, a second unlock fails (phase 5)</td></tr>
-				<tr><td>jobSystemTest</td><td>Job Mutex Protects A Section That Waits For A Counter</td><td>64 jobs wait for a child job inside the section, and the main thread uses it 64 times (phase 5)</td></tr>
-				<tr><td>jobSystemTest</td><td>Job Mutex Goes To The Fibers On Its Wait List In Order On One Worker</td><td>8 fibers wait on one worker and get the mutex in order (phase 5)</td></tr>
-				<tr><td>jobSystemTest</td><td>Job Mutex Blocks A Thread Outside The Job System</td><td>The main thread blocks until a job unlocks (phase 5)</td></tr>
+				<tr><td>jobSystemTest</td><td>Job Mutex Locks And Unlocks On The Main Thread</td><td>Try-lock, lock, unlock, a second unlock fails</td></tr>
+				<tr><td>jobSystemTest</td><td>Job Mutex Protects A Section That Waits For A Counter</td><td>64 jobs wait for a child job inside the section, and the main thread uses it 64 times</td></tr>
+				<tr><td>jobSystemTest</td><td>Job Mutex Goes To The Fibers On Its Wait List In Order On One Worker</td><td>8 fibers wait on one worker and get the mutex in order</td></tr>
+				<tr><td>jobSystemTest</td><td>Job Mutex Blocks A Thread Outside The Job System</td><td>The main thread blocks until a job unlocks</td></tr>
+				<tr><td>jobSystemTest</td><td>Job Mutex Held By The Main Thread Is Not A Fiber Pool Deadlock</td><td>All workers wait for a fiber while the main thread holds two mutexes. The jobs continue after each unlock.</td></tr>
 			</tbody>
 		</table></div>
-		<p>These are 24 cases. The other 18 cases of the test run are in the docs of the other modules: <a href="../sync/index.html#rules">sync</a> (4), <a href="../dataStruct/index.html#code">dataStruct</a> (3) and <a href="../memory/chapter02Allocators.html#arrays">memory</a> (2 new cases and 9 old cases). After the run, <code>DeleteArray</code> got a check of the type. The win64 tests of phase 1 pass with this change.</p>
-		<p><code>tests/</code> has all cases but the four Job Mutex cases. The <a href="appendixFullCode.html#part3">appendix</a> shows these four.</p>
-	</div>
-</section>
-
-<section id="phases">
-	<div class="wrap">
-		<h2>Phases</h2>
-		<p>Do the phases in order. Each phase ends with its tests green on win64.</p>
-		<div class="phase"><b>1</b><div><h3>Memory</h3><p><a href="../memory/chapter02Allocators.html#arrays"><code>NewArray</code> and <code>DeleteArray</code></a>. Tests: array cases of the two allocators. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>2</b><div><h3>Base modules</h3><p><a href="../platformConfig/index.html#pause"><code>CpuPause</code></a>, the <a href="../sync/index.html">sync</a> module and the <a href="../dataStruct/index.html">dataStruct</a> module. Tests: sync, dataStruct. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>3</b><div><h3>Platform</h3><p><code>Fiber</code> and <code>WorkerThread</code> with their win64 impls, the core lock and MSVC <code>/GT</code>. Tests: fiber, workerThread. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>4</b><div><h3>Core</h3><p><code>JobSystem</code>, <code>JobCounter</code> and the TLS file. Tests: jobSystem, without the Job Mutex cases. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>5</b><div><h3>Job mutex <span class="tag">Naughty Dog</span></h3>
-			<p>A <code>JobMutex</code> for sections that hold a lock for a long time. If the mutex is taken, the fiber waits, not the worker. <a href="chapter13JobMutex.html">Chapter 13</a> shows the design and the code.</p>
-			<p>The <a href="appendixFullCode.html">appendix</a> has the new files, the changes to the files that exist, and the four Job Mutex test cases. Before you add the code, correct the <a href="chapter13JobMutex.html#deadlock">deadlock check</a>.</p></div></div>
-	</div>
-</section>
-
-<section id="agents">
-	<div class="wrap">
-		<h2>AGENTS.md</h2>
-		<p>The planned code follows AGENTS.md. Phases 1 to 4 already made their changes to that file. Phase 5 changes only the row of <code>src/jobSystem/</code> in the §1.1 table.</p>
+		<p>These are 26 cases. The tests of the other parts are in the docs of their modules: <a href="../sync/index.html#rules">sync</a>, <a href="../dataStruct/index.html#code">dataStruct</a> and <a href="../memory/chapter02Allocators.html#arrays">memory</a>.</p>
 	</div>
 </section>
 
 <section id="notplanned">
 	<div class="wrap">
-		<h2>Naughty Dog parts that are not in this plan</h2>
+		<h2>Naughty Dog parts that the engine does not use</h2>
 		<div class="tbl"><table>
 			<thead><tr><th>Part</th><th>Reason</th><th>When to look again</th></tr></thead>
 			<tbody>
-				<tr><td>3 priority queues</td><td>You selected one queue, as in Persson: simple first, then expand. <a href="chapter14FutureImprovements.html">Chapter 14</a> tells why.</td><td>If profiles show an important job that waits behind many small jobs</td></tr>
-				<tr><td>Two fiber stack sizes</td><td>You selected one size, as in Persson.</td><td>If jobs need more than 128 KiB of stack</td></tr>
+				<tr><td>3 priority queues</td><td>One queue, as in Persson: simple first, then expand. <a href="chapter14FutureImprovements.html">Chapter 14</a> tells why.</td><td>If profiles show an important job that waits behind many small jobs</td></tr>
+				<tr><td>Two fiber stack sizes</td><td>One size, as in Persson.</td><td>If jobs need more than 128 KiB of stack</td></tr>
 				<tr><td>FrameParams pipeline</td><td>Not selected. There is no render system yet.</td><td>With the graphics system</td></tr>
 				<tr><td>Tagged heap</td><td>Not selected. Each system gives its own allocator.</td><td>With the FrameParams pipeline</td></tr>
 				<tr><td>Job stealing</td><td>Naughty Dog does not use it either. One shared queue is enough.</td><td>If the queue lock shows in profiles</td></tr>
@@ -123,21 +105,21 @@
 		<div class="keys">
 			<h3>Key points</h3>
 			<ul>
-				<li>All code, also the job mutex, ran in a Linux test build: 300 of 300 runs at <code>-O2</code>, and ThreadSanitizer found nothing.</li>
-				<li>All cases but the Job Mutex cases also pass on win64.</li>
-				<li>Do the phases in order. Each phase ends with its tests green on win64.</li>
+				<li>All cases pass on win64, in Debug and in Release. Many runs of the wait cases found no error.</li>
+				<li>MSVC has no ThreadSanitizer. So on win64, only many runs can find a race.</li>
+				<li>After a change of a wait or of a wake-up, run the wait cases many times in Release.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Why do the long runs repeat the wait cases 3000 times?</summary><p>Some bugs in waits and wake-ups occur only in a rare order of thread steps. Many runs make that order more likely in the test.</p></details>
-			<details><summary>What did phase 3 find on win64 that the Linux tests did not show?</summary><p>If commit and reserve are the same, Windows gives each fiber a stack of 1 MiB. The impl now commits less than it reserves.</p></details>
+			<details><summary>What did win64 show that the Linux tests did not show?</summary><p>If commit and reserve are the same, Windows gives each fiber a stack of 1 MiB. The impl now commits less than it reserves.</p></details>
 		</div>
 	</div>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter11WriteJobs.html"><small>Previous · Chapter 11</small>Write jobs</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter13JobMutex.html"><small>Next · Chapter 13</small>Job mutex</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

@@ -34,7 +34,7 @@ This file has the rules for all modules. The design, the usage and the caveats o
 | `src/memory/` | `CpuHeap`, allocators, pmr resources, size helpers | [memory doc](docs/architecture/memory/index.html) |
 | `src/sync/` | `AdaptiveLock` | [sync doc](docs/architecture/sync/index.html) |
 | `src/dataStruct/` | `MpmcQueue` | [dataStruct doc](docs/architecture/dataStruct/index.html) |
-| `src/jobSystem/` | `JobSystem` (fiber-based), `Fiber`, `WorkerThread`. Planned: `JobMutex` | [fiberJobSystem doc](docs/architecture/fiberJobSystem/index.html) |
+| `src/jobSystem/` | `JobSystem` (fiber-based), `JobMutex`, `Fiber`, `WorkerThread` | [fiberJobSystem doc](docs/architecture/fiberJobSystem/index.html) |
 
 ### 1.2 Keep the docs correct
 - If you change the behavior, the files or the API of a module, update its doc in the same change.

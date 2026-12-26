@@ -8,6 +8,7 @@
 #include "jobSystemTypes.h"
 
 #include "jobCounter.h"
+#include "jobMutex.h"
 #include "jobSystem.h"
 
 #include "fiber/fiberIncludes.h"

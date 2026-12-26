@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Worker threads and cores · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Worker threads and cores. How each worker is locked to a core. Why worker 0 shares the first core with the main thread.">
+<title>Worker threads and cores · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Worker threads and cores. How each worker is locked to a core. Why worker 0 shares the first core with the main thread.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 5 of 14 · Base parts</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 5 of 14 · Base parts</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 5 of 14</div><h1>Worker threads and cores</h1><p class="lead">The job system starts one worker thread for each logical core and locks each worker to its core. This chapter shows how the cores are found and assigned, and what the shared first core costs.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell which core each worker and the main thread get</li><li>tell why a worker starts suspended</li><li>tell what the shared first core costs</li><li>start a thread on a core and join it</li></ul></div></div></div>
 <main>
 <section id="cores">
@@ -63,7 +63,7 @@
 				<tr><td>Cache</td><td>Worker 0 runs a little slower after the main thread</td><td>The main thread uses little data.</td></tr>
 			</tbody>
 		</table></div>
-		<p class="note">Other option, not planned: the main thread can become a worker with a fiber. SDL jobs then go into a queue that only the main thread reads, and their fibers always continue on the main thread. This removes the context switches on core 0, but it adds a queue, a ready queue and a fiber flag.</p>
+		<p class="note">Other option, not used: the main thread can become a worker with a fiber. SDL jobs then go into a queue that only the main thread reads, and their fibers always continue on the main thread. This removes the context switches on core 0, but it adds a queue, a ready queue and a fiber flag.</p>
 	</div>
 </section>
 
@@ -142,7 +142,7 @@ pAllocator-&gt;DeleteObject(pThread);</code></pre></div>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter04Fibers.html"><small>Previous · Chapter 4</small>Fibers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter06Data.html"><small>Next · Chapter 6</small>The data of the job system</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

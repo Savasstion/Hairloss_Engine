@@ -16,6 +16,7 @@ add_executable(${PROJECT_NAME}
 	jobSystem/jobSystem.cpp
 	jobSystem/jobSystemThreadLocal.cpp
 	jobSystem/jobCounter.cpp
+	jobSystem/jobMutex.cpp
 	jobSystem/fiber/fiber.cpp
 	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
 	jobSystem/workerThread/workerThread.cpp
@@ -71,6 +72,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	jobSystem/jobSystemDefines.h
 	jobSystem/jobSystemTypes.h
 	jobSystem/jobCounter.h
+	jobSystem/jobMutex.h
 	jobSystem/jobSystem.h
 	jobSystem/fiber/fiberIncludes.h
 	jobSystem/fiber/fiberDefines.h

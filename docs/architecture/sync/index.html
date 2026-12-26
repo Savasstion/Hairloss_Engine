@@ -142,7 +142,7 @@ lock.Unlock();
 		<ul>
 			<li>Use the lock only for short sections, for example a push to a queue.</li>
 			<li>In a job, do not call <code>WaitForCounter</code> while you hold the lock. The fiber can stop with the lock held, and other workers then wait for a fiber that cannot continue.</li>
-			<li>For a long section in a job, use the planned <a href="../fiberJobSystem/chapter13JobMutex.html">job mutex</a>.</li>
+			<li>For a long section in a job, use a <a href="../fiberJobSystem/chapter13JobMutex.html">job mutex</a>.</li>
 			<li>The lock is not recursive. A thread that locks it two times waits for itself and does not continue.</li>
 		</ul>
 		<div class="tests"><b>Tests</b>

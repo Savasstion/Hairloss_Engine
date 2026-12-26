@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jobs, fibers and workers · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Jobs, fibers and workers. The words and the four API calls. What each part of the system does, and where each idea comes from.">
+<title>Jobs, fibers and workers · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Jobs, fibers and workers. The words and the four API calls. What each part of the system does, and where each idea comes from.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 1 of 14 · Ideas</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 14</div><h1>Jobs, fibers and workers</h1><p class="lead">A job system runs small functions on all CPU cores. This chapter gives the words and the main idea. It has no planned code.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a job, a fiber, a worker and a counter are</li><li>tell why a job that waits needs a fiber</li><li>name the four API calls</li><li>tell which ideas come from Persson and which from Naughty Dog</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 1 of 14 · Ideas</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 14</div><h1>Jobs, fibers and workers</h1><p class="lead">A job system runs small functions on all CPU cores. This chapter gives the words and the main idea.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a job, a fiber, a worker and a counter are</li><li>tell why a job that waits needs a fiber</li><li>name the four API calls</li><li>tell which ideas come from Persson and which from Naughty Dog</li></ul></div></div></div>
 <main>
 <section id="problem">
 	<div class="wrap">
@@ -93,9 +93,9 @@
 <section id="sources">
 	<div class="wrap">
 		<h2>What comes from each source</h2>
-		<p>The API and the main loop come from Persson. Persson took the API from Naughty Dog, so the two agree on most points. The table shows each point where they differ, and the choice of this plan.</p>
+		<p>The API and the main loop come from Persson. Persson took the API from Naughty Dog, so the two agree on most points. The table shows each point where they differ, and the choice of this engine.</p>
 		<div class="tbl"><table>
-			<thead><tr><th>Item</th><th>Persson (2017)</th><th>Naughty Dog (2015)</th><th>This plan</th></tr></thead>
+			<thead><tr><th>Item</th><th>Persson (2017)</th><th>Naughty Dog (2015)</th><th>This engine</th></tr></thead>
 			<tbody>
 				<tr><td>API</td><td><code>run_jobs</code>, <code>wait_for_counter</code>, <code>wait_for_counter_no_fiber</code></td><td><code>RunJobs</code>, <code>WaitForCounter</code>, <code>WaitForCounterAndFree</code></td><td><code>RunJobs</code>, <code>WaitForCounter</code>, <code>WaitForCounterAndFree</code>, <code>FreeCounter</code></td></tr>
 				<tr><td>Job queues</td><td>1, FIFO</td><td>3: Low, Normal, High</td><td>1, FIFO</td></tr>
@@ -105,8 +105,8 @@
 				<tr><td>Main thread</td><td>No special thread after boot</td><td>I/O and system threads outside the workers</td><td>System thread on the first core, with worker 0</td></tr>
 				<tr><td>Queue lock</td><td>Spin lock over an atomic bool</td><td>Adaptive mutex: spin, then a system call</td><td><code>AdaptiveLock</code></td></tr>
 				<tr><td>Memory</td><td>All fixed at boot</td><td>Tagged heap, FrameParams</td><td>All fixed at Initialize. No tagged heap.</td></tr>
-				<tr><td>Fiber-safe TLS</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>A separate cpp file and MSVC <code>/GT</code></td></tr>
-				<tr><td>Job mutex</td><td>Not in the post</td><td>Yes</td><td>Phase 5</td></tr>
+				<tr><td>Fiber-safe thread-local storage (TLS): one copy of a variable for each thread</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>A separate cpp file and MSVC <code>/GT</code></td></tr>
+				<tr><td>Job mutex</td><td>Not in the post</td><td>Yes</td><td>Yes (<a href="chapter13JobMutex.html">chapter 13</a>)</td></tr>
 			</tbody>
 		</table></div>
 		<div class="keys">
@@ -128,7 +128,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><span></span><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter02WaitAndResume.html"><small>Next · Chapter 2</small>One wait, step by step</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

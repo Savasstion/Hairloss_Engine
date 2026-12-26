@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Waits on a counter · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Waits on a counter. WaitForCounter, FinishJob and the wait list. Waits on the main thread. An empty fiber pool.">
+<title>Waits on a counter · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Waits on a counter. WaitForCounter, FinishJob and the wait list. Waits on the main thread. An empty fiber pool.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 9 of 14 · The job system</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 9 of 14 · The job system</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 9 of 14</div><h1>Waits on a counter</h1><p class="lead">A wait is the center of the design. This chapter shows WaitForCounter, FinishJob and the wait list code. It also shows a wait outside the job system, the return of a counter to the pool, and an empty fiber pool.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow WaitForCounter in a job, step by step</li><li>tell why the counter lock makes a lost wake-up impossible</li><li>follow FinishJob as it removes fibers from the wait list</li><li>tell when the job system aborts because of an empty fiber pool</li></ul></div></div></div>
 <main>
 <section id="wait">
@@ -21,7 +21,7 @@
 		<ol class="seq">
 			<li><b>Fast path.</b> If the counter is already at the target or less, return.</li>
 			<li><b>Not a worker.</b> On the main thread or another thread outside the job system, block in the OS (below).</li>
-			<li><b>Next fiber.</b> Take the next fiber: a free fiber, or a ready fiber. Do this before the lock, because it can spin.</li>
+			<li><b>Next fiber.</b> Take the next fiber: a free fiber, or a ready fiber. Do this before the lock, because it can spin. If the counter reaches the target during the spin, return.</li>
 			<li><b>Lock and check again.</b> Lock the counter. If the value reached the target in the meantime, unlock, give back the next fiber and return.</li>
 			<li><b>Go on the list.</b> Write the target and the old first fiber into the entry of this fiber. Make this fiber the first on the list.</li>
 			<li><b>Switch.</b> Set the switch action <code>UNLOCK_COUNTER</code> and switch to the next fiber. The counter stays locked.</li>
@@ -83,7 +83,15 @@
 	<div class="wrap">
 		<h2>When no fiber is free</h2>
 		<p>Each wait needs a next fiber. <code>AcquireNextFiber</code> takes a free fiber first. If none is free, it takes a ready fiber: that fiber continues its own job, and it does the switch action of this worker. If both queues are empty, the worker logs one time and spins, because jobs on other workers can free a fiber or make one ready.</p>
-		<p><b>Deadlock.</b> <code>m_fiberWaitWorkerCount</code> counts the workers that spin here with no fiber. Only a worker outside this count can free a fiber or make one ready. So if all workers are in the count and both queues are empty, no job can end again. <code>AcquireNextFiber</code> asks for 4096 of these results in a row, then logs and aborts. The fix is more fibers, or fewer jobs that wait at the same time.</p>
+		<p><b>The wait can end first.</b> The counter can reach its target while the worker spins. The job then needs no next fiber. So each loop also checks the wait itself. If the wait is complete, <code>AcquireNextFiber</code> returns <code>invalidFiberIndex</code> and the job continues.</p>
+		<p><b>Deadlock.</b> If all workers spin here and no job can continue, the job system logs and aborts. The fix is more fibers, or fewer jobs that wait at the same time. The check must be exact, because a wrong abort stops a correct program:</p>
+		<ol class="seq">
+			<li>A worker that starts to wait for a fiber adds 1 to <code>m_fiberWaitWorkerCount</code>. Then it adds 1 to <code>m_fiberWaitEpoch</code>.</li>
+			<li>In each loop, the worker reads the epoch first. Then it checks its wait and the two fiber queues.</li>
+			<li>If it finds nothing, it writes that epoch into <code>m_checkedWaitEpoch</code> of its worker state.</li>
+			<li>It is a deadlock if all workers are in the count and all of them have the current epoch.</li>
+		</ol>
+		<p><b>Why this is exact.</b> The last worker that came in changed the epoch. So each check with the current epoch is later than the last work of all workers. Each check found nothing, and no worker runs a job that can change this. Only a thread outside the job system that holds a <a href="chapter13JobMutex.html#deadlock">job mutex</a> can still end a wait.</p>
 		<p>If <code>WaitForCounter</code> does not need its next fiber after all, <code>ReturnNextFiber</code> gives it back. A ready fiber goes back to the ready queue, because its job must continue.</p>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
@@ -91,6 +99,7 @@
 				<li>Job System Stress Waits: 200 rounds of 32 parents with 16 children</li>
 				<li>Job System Lets Many Fibers Wait For One Counter: 64 fibers on one wait list with two targets</li>
 				<li>Job System Waits With An Empty Fiber Pool: 4 fibers, a wait spins until a fiber is ready</li>
+				<li>Job System Continues A Wait That Ends While No Fiber Is Free: all workers wait for a fiber, but one wait is complete</li>
 				<li>Job System Runs Jobs From Main Thread: a wait on a thread outside the job system</li>
 			</ul>
 		</div>
@@ -101,12 +110,13 @@
 				<li>The counter stays locked across the switch. The next fiber unlocks it.</li>
 				<li><code>FinishJob</code> walks the wait list one time and moves each fiber at its target to the ready queue.</li>
 				<li>Threads outside the job system block in the OS on the counter value.</li>
-				<li>If all workers wait for a fiber and none can come, the job system aborts.</li>
+				<li>If all workers wait for a fiber and no job can continue, the job system aborts.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Why does WaitForCounter take its next fiber before it locks the counter?</summary><p>The fiber pool can be empty, and then <code>AcquireNextFiber</code> spins. A spin with the counter locked blocks <code>FinishJob</code> on that counter, and that job may be the one that frees a fiber.</p></details>
+			<details><summary>All workers are in the count and both queues are empty. Why is this not enough to find a deadlock?</summary><p>The wait of one worker can be complete, but that worker did not check it yet, for example because the OS stopped its thread. The epoch makes sure that each worker checked its wait after the last worker came in.</p></details>
 			<details><summary>In FinishJob, why is the decrement under the lock, and not before it?</summary><p>A waiter checks the value under the lock. If the decrement occurs outside the lock, the waiter can read the old value, then go on the list after <code>FinishJob</code> read the list. That waiter is then never moved.</p></details>
 			<details><summary>Why does FinishJob not touch the counter after the unlock?</summary><p>After the unlock, a fiber that continues can call <code>FreeCounter</code>. The counter then goes back to the pool, and a different <code>RunJobs</code> can use it.</p></details>
 		</div>
@@ -114,7 +124,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter08WorkerLoop.html"><small>Previous · Chapter 8</small>The worker loop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter10IdleWorkers.html"><small>Next · Chapter 10</small>Idle workers</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fibers · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Fibers. What a fiber is, how a switch works, the win64 impl and fiber-safe TLS.">
+<title>Fibers · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Fibers. What a fiber is, how a switch works, the win64 impl and fiber-safe TLS.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 4 of 14 · Base parts</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 4 of 14 · Base parts</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 14</div><h1>Fibers</h1><p class="lead">A fiber is the part that lets a job wait with no blocked thread. This chapter explains what a fiber holds, what a switch does and how the win64 impl creates fibers. It also explains why thread-local storage needs care.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a fiber holds and what a switch saves</li><li>tell why a worker thread must convert itself to a fiber first</li><li>create a fiber, switch to it and delete it</li><li>tell how much stack a job can use</li><li>tell why all TLS access is in one cpp file</li></ul></div></div></div>
 <main>
 <section id="what">
@@ -133,7 +133,7 @@ pAllocator-&gt;DeleteObject(pThreadFiber);</code></pre></div>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03ModuleLayout.html"><small>Previous · Chapter 3</small>Module layout</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter05ThreadsAndCores.html"><small>Next · Chapter 5</small>Worker threads and cores</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

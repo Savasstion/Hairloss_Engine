@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Idle workers · Fiber job system plan</title>
-<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Idle workers. Spin, then sleep. How a worker wakes, and why no wake-up is lost.">
+<title>Idle workers · Fiber job system</title>
+<meta name="claude:search" content="Chapter of a learning guide for the fiber-based job system in a C++ game engine: Idle workers. Spin, then sleep. How a worker wakes, and why no wake-up is lost.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 10 of 14 · The job system</span></header>
+<header class="top"><a href="index.html">Fiber job system</a><span>Chapter 10 of 14 · The job system</span></header>
 <div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 10 of 14</div><h1>Idle workers</h1><p class="lead">A worker with no work must not use its core at full power for all of the frame. This chapter shows how an idle worker spins for a short time, then sleeps, and how new work wakes it with no lost wake-up.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell why a worker spins before it sleeps</li><li>name each source of a wake-up</li><li>tell how two fences make a lost wake-up impossible</li></ul></div></div></div>
 <main>
 <section id="idle">
@@ -92,7 +92,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter09Waiting.html"><small>Previous · Chapter 9</small>Waits on a counter</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter11WriteJobs.html"><small>Next · Chapter 11</small>Write jobs</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. Only the job mutex is planned. All other code is in src/jobSystem/. Chapter 12 shows the tests.</footer>
+<footer>Hairloss Engine · jobSystem module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>
