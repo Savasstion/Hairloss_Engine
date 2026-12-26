@@ -1463,3 +1463,273 @@ TEST_CASE("Job Mutex Held By The Main Thread Is Not A Fiber Pool Deadlock", "[jo
 	pAllocator->DeleteObject(listData.m_pMutex);
 	pAllocator->DeleteObject(pJobSystem);
 }
+
+#pragma region SUM_TEST_JOBS
+constexpr u64 sumTestNumberCount		= 12'000'000;		// random numbers in A, and in B
+constexpr u64 sumBenchmarkNumberCount	= 12'000'000'000;	// random numbers in A, and in B
+constexpr u32 sumTestMaxNumber			= 100;
+
+// One part of A or B. One child job adds one part.
+struct SumPart
+{
+	u64 m_seed;
+	u64 m_numberCount;
+	u64 m_sum;
+};
+
+// Data of all jobs of the sum test. It stays alive until SumMainJob ends.
+// Counters: SumMainJob sets each counter before it starts a job that waits for it. SumMainJob also frees them.
+// m_endTime: C is ready, before the print
+struct SumTestData
+{
+	SumPart m_partsA[maxCoreCount];
+	SumPart m_partsB[maxCoreCount];
+	u32 m_partCount;
+	u64 m_a;
+	u64 m_b;
+	u64 m_c;
+	JobCounter* m_pCalculateACounter;
+	JobCounter* m_pCalculateBCounter;
+	JobCounter* m_pSumABCounter;
+	JobCounter* m_pPrintCCounter;
+	std::chrono::steady_clock::time_point m_endTime;
+	std::atomic<u32> m_failCount;
+};
+
+// Changes the random state and returns 32 random bits
+u32 GetRandomBits(u64& randomState)
+{
+	randomState = randomState * 0xFF1CD035 + 5;
+
+	return static_cast<u32>(randomState >> 32);
+}
+
+// Divides numberCount into partCount parts, each with its own seed.
+// If the division has a remainder, the first parts get one more number each.
+void MakeSumParts(SumPart* pParts, const u32 partCount, const u64 numberCount, u64& randomState)
+{
+	for (u32 partIndex = 0; partIndex < partCount; ++partIndex)
+	{
+		const u64 highBits	= GetRandomBits(randomState);
+		const u64 lowBits	= GetRandomBits(randomState);
+
+		pParts[partIndex].m_seed		= (highBits << 32) | lowBits;
+		pParts[partIndex].m_numberCount	= numberCount / partCount + (partIndex < numberCount % partCount ? 1 : 0);
+	}
+}
+
+// Adds the random numbers of one part, from 1 to sumTestMaxNumber. The single-threaded version and the child jobs use it.
+u64 AddRandomNumbers(const SumPart& part)
+{
+	u64 randomState	= part.m_seed;
+	u64 sum			= 0;
+	for (u64 numberIndex = 0; numberIndex < part.m_numberCount; ++numberIndex)
+	{
+		sum += ((static_cast<u64>(GetRandomBits(randomState)) * sumTestMaxNumber) >> 32) + 1;
+	}
+
+	return sum;
+}
+
+// Adds all parts on the current thread, with no jobs
+u64 AddPartsOnThread(const SumPart* pParts, const u32 partCount)
+{
+	u64 sum = 0;
+	for (u32 partIndex = 0; partIndex < partCount; ++partIndex)
+	{
+		sum += AddRandomNumbers(pParts[partIndex]);
+	}
+
+	return sum;
+}
+
+void AddNumbersJob(JobSystem*, void* pParam)
+{
+	SumPart* pPart	= static_cast<SumPart*>(pParam);
+	pPart->m_sum	= AddRandomNumbers(*pPart);
+}
+
+// Adds all parts with one child job for each part. Call it only in a job.
+b8 AddPartsWithJobs(JobSystem* pJobSystem, SumPart* pParts, const u32 partCount, u64& sum)
+{
+	JobDecl childDecls[maxCoreCount]{};
+	for (u32 partIndex = 0; partIndex < partCount; ++partIndex)
+	{
+		childDecls[partIndex] = JobDecl{ AddNumbersJob, &pParts[partIndex], "AddNumbers" };
+	}
+
+	JobCounter* pCounter = nullptr;
+	if (!pJobSystem->RunJobs(childDecls, partCount, &pCounter) || !pJobSystem->WaitForCounterAndFree(pCounter, 0))
+	{
+		return false;
+	}
+
+	sum = 0;
+	for (u32 partIndex = 0; partIndex < partCount; ++partIndex)
+	{
+		sum += pParts[partIndex].m_sum;
+	}
+
+	return true;
+}
+
+void CalculateAJob(JobSystem* pJobSystem, void* pParam)
+{
+	SumTestData* pData = static_cast<SumTestData*>(pParam);
+	if (!AddPartsWithJobs(pJobSystem, pData->m_partsA, pData->m_partCount, pData->m_a))
+	{
+		pData->m_failCount.fetch_add(1);
+	}
+}
+
+void CalculateBJob(JobSystem* pJobSystem, void* pParam)
+{
+	SumTestData* pData = static_cast<SumTestData*>(pParam);
+	if (!AddPartsWithJobs(pJobSystem, pData->m_partsB, pData->m_partCount, pData->m_b))
+	{
+		pData->m_failCount.fetch_add(1);
+	}
+}
+
+// Waits for CalculateA and CalculateB, then sets C
+void SumABJob(JobSystem* pJobSystem, void* pParam)
+{
+	SumTestData* pData = static_cast<SumTestData*>(pParam);
+	if (!pJobSystem->WaitForCounter(pData->m_pCalculateACounter, 0) || !pJobSystem->WaitForCounter(pData->m_pCalculateBCounter, 0))
+	{
+		pData->m_failCount.fetch_add(1);
+
+		return;
+	}
+
+	pData->m_c = pData->m_a + pData->m_b;
+}
+
+// Waits for CalculateA, CalculateB and SumAB, then prints the result
+void PrintCJob(JobSystem* pJobSystem, void* pParam)
+{
+	SumTestData* pData = static_cast<SumTestData*>(pParam);
+
+	const b8 isReady = pJobSystem->WaitForCounter(pData->m_pCalculateACounter, 0)
+		&& pJobSystem->WaitForCounter(pData->m_pCalculateBCounter, 0)
+		&& pJobSystem->WaitForCounter(pData->m_pSumABCounter, 0);
+
+	if (!isReady)
+	{
+		pData->m_failCount.fetch_add(1);
+
+		return;
+	}
+
+	pData->m_endTime = std::chrono::steady_clock::now();
+
+	Log(
+		"{}: A = {}, B = {}, C = A + B = {}",
+		__FUNCTION__,
+		pData->m_a,
+		pData->m_b,
+		pData->m_c
+	);
+}
+
+// Starts the four jobs, then waits for them.
+// It frees the counters in the reverse order, because the later jobs wait for the counters of the earlier jobs.
+// It also waits if a start failed, because the other jobs still use the data.
+void SumMainJob(JobSystem* pJobSystem, void* pParam)
+{
+	SumTestData* pData = static_cast<SumTestData*>(pParam);
+
+	const JobDecl calculateADecl{ CalculateAJob, pData, "CalculateA" };
+	const JobDecl calculateBDecl{ CalculateBJob, pData, "CalculateB" };
+	const JobDecl sumABDecl{ SumABJob, pData, "SumAB" };
+	const JobDecl printCDecl{ PrintCJob, pData, "PrintC" };
+
+	b8 isSuccess = pJobSystem->RunJobs(&calculateADecl, 1, &pData->m_pCalculateACounter);
+	isSuccess = pJobSystem->RunJobs(&calculateBDecl, 1, &pData->m_pCalculateBCounter) && isSuccess;
+	isSuccess = pJobSystem->RunJobs(&sumABDecl, 1, &pData->m_pSumABCounter) && isSuccess;
+	isSuccess = pJobSystem->RunJobs(&printCDecl, 1, &pData->m_pPrintCCounter) && isSuccess;
+
+	isSuccess = pJobSystem->WaitForCounterAndFree(pData->m_pPrintCCounter, 0) && isSuccess;
+	isSuccess = pJobSystem->WaitForCounterAndFree(pData->m_pSumABCounter, 0) && isSuccess;
+	isSuccess = pJobSystem->WaitForCounterAndFree(pData->m_pCalculateBCounter, 0) && isSuccess;
+	isSuccess = pJobSystem->WaitForCounterAndFree(pData->m_pCalculateACounter, 0) && isSuccess;
+
+	if (!isSuccess)
+	{
+		pData->m_failCount.fetch_add(1);
+	}
+}
+
+// Milliseconds between two times
+f64 GetMilliseconds(const std::chrono::steady_clock::time_point startTime, const std::chrono::steady_clock::time_point endTime)
+{
+	return std::chrono::duration<f64, std::milli>(endTime - startTime).count();
+}
+
+// Calculates A, B and C on one thread, then with jobs. Both versions add the same numbers, so the results must be equal.
+// It logs the two times, without the prints and without the start of the job system. It does not check them, because they depend on the PC.
+// The numbers come from the Catch2 seed. To get the same numbers again, use --rng-seed.
+void RunSumTest(const u64 numberCount)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator->NewObject<JobSystem>(pAllocator);
+	REQUIRE(pJobSystem->Initialize(JobSystemCreationDesc{}));
+
+	// One part for each worker
+	SumTestData sumData{};
+	sumData.m_partCount = std::min<u32>(pJobSystem->GetWorkerThreadCount(), maxCoreCount);
+
+	u64 randomState = Catch::getSeed();
+	MakeSumParts(sumData.m_partsA, sumData.m_partCount, numberCount, randomState);
+	MakeSumParts(sumData.m_partsB, sumData.m_partCount, numberCount, randomState);
+
+	// Single-threaded. The workers have no jobs and sleep.
+	const auto threadStartTime	= std::chrono::steady_clock::now();
+	const u64 a					= AddPartsOnThread(sumData.m_partsA, sumData.m_partCount);
+	const u64 b					= AddPartsOnThread(sumData.m_partsB, sumData.m_partCount);
+	const u64 c					= a + b;
+	const auto threadEndTime	= std::chrono::steady_clock::now();
+
+	// Job system
+	const JobDecl mainDecl{ SumMainJob, &sumData, "SumMain" };
+	JobCounter* pCounter = nullptr;
+
+	const auto jobStartTime = std::chrono::steady_clock::now();
+	REQUIRE(pJobSystem->RunJobs(&mainDecl, 1, &pCounter));
+	REQUIRE(pJobSystem->WaitForCounterAndFree(pCounter, 0));
+
+	REQUIRE(sumData.m_failCount.load() == 0);
+	REQUIRE(sumData.m_a == a);
+	REQUIRE(sumData.m_b == b);
+	REQUIRE(sumData.m_c == c);
+
+	// Each number is from 1 to sumTestMaxNumber
+	REQUIRE(a >= numberCount);
+	REQUIRE(a <= numberCount * sumTestMaxNumber);
+
+	const f64 threadTimeInMilliseconds	= GetMilliseconds(threadStartTime, threadEndTime);
+	const f64 jobTimeInMilliseconds		= GetMilliseconds(jobStartTime, sumData.m_endTime);
+	Log(
+		"{}: {} numbers in A and in B. Single-threaded: {:.2f} ms, job system: {:.2f} ms, {:.1f} times faster",
+		__FUNCTION__,
+		numberCount,
+		threadTimeInMilliseconds,
+		jobTimeInMilliseconds,
+		threadTimeInMilliseconds / jobTimeInMilliseconds
+	);
+
+	pAllocator->DeleteObject(pJobSystem);
+}
+#pragma endregion	// SUM_TEST_JOBS
+
+TEST_CASE("Job System Adds Random Numbers With The Same Result As One Thread", "[jobSystem]")
+{
+	RunSumTest(sumTestNumberCount);
+}
+
+// Hidden: it takes a long time, so it runs only with the filter [benchmark]
+TEST_CASE("Benchmark Of 12 Billion Random Numbers With Jobs And On One Thread", "[.][benchmark]")
+{
+	RunSumTest(sumBenchmarkNumberCount);
+}
