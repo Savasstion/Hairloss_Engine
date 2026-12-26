@@ -2,6 +2,7 @@
 
 Rules for all persons (AI or human) who change this repo. **Read all of this file before you change code.**
 If you are not sure, copy the patterns in `src/window/` and `src/memory/cpuHeap/`.
+For the details of a module, read its design in `docs/architecture/` (§1.1).
 All comments and documents use ASD-STE100 Simplified Technical English (§4.5).
 
 ---
@@ -17,6 +18,7 @@ All comments and documents use ASD-STE100 Simplified Technical English (§4.5).
 | Graphics API (planned) | Vulkan on Windows/Linux, DX12 on Xbox |
 | Vendored | `vendor/SDL` (static), `vendor/Catch2` (submodules). **Do not edit `vendor/`** |
 | Tests | Catch2 v3 in `tests/`, target `HairlossTest`, run with `ctest` |
+| Module designs | `docs/architecture/<design>/`, start at `index.html` (§1.1) |
 
 ```
 src/
@@ -34,6 +36,15 @@ src/
         └── memoryResource/  # NoGrowthMemoryResource (pmr upstream, aborts if the heap is full),
                              # FreeListMemoryResource (best fit), memoryResourceTypes.h
 ```
+
+### 1.1 Architecture documents
+`docs/architecture/` has one folder for each module design. Each folder starts at `index.html`.
+- This file has the rules for all modules. A design folder has the details of one module: its design, data, behavior and tests.
+- Before you plan or change a module, read its design folder. For example, read `docs/architecture/fiberJobSystem/` for `src/jobSystem/`.
+- If a module has no design folder, use this file and the code.
+- A design can describe planned code that is not in `src/` yet.
+- If a design and this file do not agree, obey this file. Tell the user about the difference.
+- If you change the design of a module, update its design folder in the same change.
 
 ---
 
@@ -563,6 +574,7 @@ floats, then truncate them to `u64`. Do not give negative values (UB for floats,
 - [ ] Comments and documents follow ASD-STE100 Simplified Technical English (§4.5)
 - [ ] New files registered in CMake (and in the tests if necessary)
 - [ ] No edits to `vendor/` or `project/`, `// TODO :` markers in the code kept
+- [ ] Module design in `docs/architecture/` read before the change, and updated if the design changed (§1.1)
 
 ---
 
