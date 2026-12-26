@@ -14,7 +14,7 @@
 <header class="band sea">
 	<div class="wrap hero">
 		<div class="legend">
-			<div class="status">Module doc · src/sync/ · Planned, no code yet</div>
+			<div class="status">Module doc · src/sync/</div>
 			<h1>sync</h1>
 			<p class="lead">Small sync objects for all modules. Now it has one: <code>AdaptiveLock</code>, a lock for short sections. It spins first, then waits in the OS.</p>
 			<div class="figs">
@@ -54,11 +54,11 @@
 	<div class="wrap">
 		<h2>Files</h2>
 		<div class="tree"><pre>src/sync/
-├── <span class="new">syncIncludes.h</span>             <i>module Includes header</i>
-├── <span class="new">syncDefines.h</span>              <i>spin count</i>
-└── <span class="new">adaptiveLock.h / .cpp</span>      <i>AdaptiveLock</i>
-<span class="new">tests/syncTest.cpp</span></pre></div>
-		<p>Magenta files are planned. The module needs the <a href="../platformConfig/index.html#hub">hub</a> and <a href="../platformConfig/index.html#pause"><code>CpuPause</code></a> only. It has no platform impl, because <code>std::atomic::wait</code> calls the OS.</p>
+├── syncIncludes.h             <i>module Includes header</i>
+├── syncDefines.h              <i>spin count</i>
+└── adaptiveLock.h / .cpp      <i>AdaptiveLock</i>
+tests/syncTest.cpp</pre></div>
+		<p>The module needs the <a href="../platformConfig/index.html#hub">hub</a> and <a href="../platformConfig/index.html#pause"><code>CpuPause</code></a> only. It has no platform impl, because <code>std::atomic::wait</code> calls the OS.</p>
 		<p><code>sync</code> is a top-level module, so that each system can use it with no job system code. The <a href="../dataStruct/index.html">dataStruct module</a> and the <a href="../fiberJobSystem/index.html">job system</a> use it.</p>
 	</div>
 </section>
@@ -113,109 +113,24 @@
 
 <section id="code">
 	<div class="wrap">
-		<h2>The code</h2>
-		<div class="code"><header><span>src/sync/syncIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+		<h2>Use the lock</h2>
+		<div class="code"><header><span>Example: protect a value</span><button type="button">Copy</button></header><pre><code>AdaptiveLock lock;
 
-<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+lock.Lock();
+++sharedValue;		<span class="c">// a few instructions, no wait</span>
+lock.Unlock();
 
-<span class="p">#include "syncDefines.h"</span>
-
-<span class="p">#include "adaptiveLock.h"</span></code></pre></div>
-		<div class="code"><header><span>src/sync/syncDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// AdaptiveLock</span>
-<span class="k">constexpr</span> u32 adaptiveLockSpinCount = 256;	<span class="c">// CpuPause loops before the OS wait</span></code></pre></div>
-		<div class="code"><header><span>src/sync/adaptiveLock.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// Lock for short sections. It spins first, then waits in the OS until an unlock.</span>
-<span class="c">// m_state: 0 = unlocked, 1 = locked, 2 = locked and a thread can wait in the OS.</span>
-<span class="c">// No thread owns it. Because of this, one thread or fiber can lock it, and a different one can unlock it.</span>
-<span class="c">// Lock(): if the OS stops the holder, the other threads do not spin for all of that time. They wait in the OS.</span>
-<span class="c">// Lock(): do not wait for a counter while you hold it. The job system is the only exception.</span>
-<span class="k">class</span> AdaptiveLock
+<span class="k">if</span> (lock.TryLock())	<span class="c">// does not wait</span>
 {
-<span class="k">public</span>:
-	std::atomic&lt;u32&gt; m_state;
-
-	AdaptiveLock();
-	~AdaptiveLock();
-	AdaptiveLock(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
-	AdaptiveLock&amp; <span class="k">operator</span>=(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
-	b8 Clear();
-	b8 Release();
-
-	<span class="k">void</span> Lock();
-	b8 TryLock();
-	<span class="k">void</span> Unlock();
-};</code></pre></div>
-		<div class="code"><header><span>src/sync/adaptiveLock.cpp: constructor, Clear and Release</span><button type="button">Copy</button></header><pre><code><span class="p">#include "syncIncludes.h"</span>
-
-AdaptiveLock::AdaptiveLock()
-{
-	Clear();
-}
-
-AdaptiveLock::~AdaptiveLock()
-{
-	Release();
-}
-
-b8 AdaptiveLock::Clear()
-{
-	m_state.store(0, std::memory_order_relaxed);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-b8 AdaptiveLock::Release()
-{
-	Clear();
-
-	<span class="k">return</span> <span class="k">true</span>;
+	++sharedValue;
+	lock.Unlock();
 }</code></pre></div>
 		<h3>Lock</h3>
 		<p>The spin part reads the state first, and tries the compare-exchange only if the state is 0. A read does not take the cache line from the holder, so the spin costs less. <code>compare_exchange_weak</code> changes 0 to 1 only if the state is still 0.</p>
-		<p>After 256 failed tries, the thread sets the state to 2 with <code>exchange</code>. If the old state was 0, the lock was free, and the thread now holds it in state 2. If not, the thread waits in the OS with <code>wait(2)</code> until an unlock changes the state. On win64, <code>std::atomic::wait</code> is <code>WaitOnAddress</code>.</p>
+		<p>After 256 failed tries (<code>adaptiveLockSpinCount</code>), the thread sets the state to 2 with <code>exchange</code>. If the old state was 0, the lock was free, and the thread now holds it in state 2. If not, the thread waits in the OS with <code>wait(2)</code> until an unlock changes the state. On win64, <code>std::atomic::wait</code> is <code>WaitOnAddress</code>.</p>
 		<p>A thread that wakes always writes 2, not 1. It cannot know if more threads wait. State 2 can cause one unlock to call the OS with no waiter. This costs a little time, but no wake-up is lost.</p>
-		<div class="code"><header><span>src/sync/adaptiveLock.cpp: Lock</span><button type="button">Copy</button></header><pre><code><span class="c">// Spins for adaptiveLockSpinCount tries, because most holders unlock soon.</span>
-<span class="c">// Then it sets the state to 2 and waits in the OS (std::atomic wait). Unlock() wakes one waiter.</span>
-<span class="c">// A thread that wakes sets the state to 2 again, because more threads can wait.</span>
-<span class="k">void</span> AdaptiveLock::Lock()
-{
-	<span class="c">// Spin</span>
-	<span class="k">for</span> (u32 spinIndex = 0; spinIndex &lt; adaptiveLockSpinCount; ++spinIndex)
-	{
-		u32 expectedState = 0;
-		<span class="k">if</span> (m_state.load(std::memory_order_relaxed) == 0 &amp;&amp; m_state.compare_exchange_weak(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed))
-		{
-			<span class="k">return</span>;
-		}
-
-		CpuPause();
-	}
-
-	<span class="c">// OS wait</span>
-	<span class="k">while</span> (m_state.exchange(2, std::memory_order_acquire) != 0)
-	{
-		m_state.wait(2, std::memory_order_relaxed);
-	}
-}</code></pre></div>
 		<h3>Unlock and TryLock</h3>
 		<p><code>Unlock</code> writes 0. If the old state was 2, it wakes one waiter. <code>TryLock</code> tries one time and does not wait. The acquire order on lock and the release order on unlock make sure that the next holder sees all writes of the last holder.</p>
-		<div class="code"><header><span>src/sync/adaptiveLock.cpp: Unlock</span><button type="button">Copy</button></header><pre><code><span class="c">// Wakes one waiter only if a thread can wait in the OS</span>
-<span class="k">void</span> AdaptiveLock::Unlock()
-{
-	<span class="k">if</span> (m_state.exchange(0, std::memory_order_release) == 2)
-	{
-		m_state.notify_one();
-	}
-}</code></pre></div>
-		<div class="code"><header><span>src/sync/adaptiveLock.cpp: TryLock</span><button type="button">Copy</button></header><pre><code>b8 AdaptiveLock::TryLock()
-{
-	u32 expectedState = 0;
-
-	<span class="k">return</span> m_state.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
-}</code></pre></div>
 		<h3>No owner</h3>
 		<p>The lock does not record which thread holds it. Because of this, one thread or fiber can lock it, and a different one can unlock it. An OS mutex cannot do this. The job system needs it in one place: a fiber that waits locks a counter, and the next fiber on that worker unlocks it. Its chapter about <a href="../fiberJobSystem/chapter08WorkerLoop.html">the worker loop</a> explains this switch rule.</p>
 	</div>
@@ -238,103 +153,6 @@ b8 AdaptiveLock::Release()
 				<li>AdaptiveLock Unlocks On A Different Thread</li>
 			</ul>
 		</div>
-		<div class="code"><header><span>tests/syncTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
-
-TEST_CASE(<span class="s">"AdaptiveLock TryLock Fails While Locked"</span>, <span class="s">"[sync]"</span>)
-{
-	AdaptiveLock lock;
-
-	REQUIRE(lock.TryLock());
-	REQUIRE(!lock.TryLock());
-
-	lock.Unlock();
-	REQUIRE(lock.TryLock());
-
-	lock.Unlock();
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Protects A Shared Value"</span>, <span class="s">"[sync]"</span>)
-{
-	<span class="k">constexpr</span> u32 threadCount		= 4;
-	<span class="k">constexpr</span> u32 incrementCount	= 100000;
-
-	AdaptiveLock lock;
-	u64 sharedValue = 0;
-
-	std::thread threads[threadCount];
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread = std::thread([&amp;lock, &amp;sharedValue]()
-		{
-			<span class="k">for</span> (u32 incrementIndex = 0; incrementIndex &lt; incrementCount; ++incrementIndex)
-			{
-				lock.Lock();
-				++sharedValue;
-				lock.Unlock();
-			}
-		});
-	}
-
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread.join();
-	}
-
-	REQUIRE(sharedValue == static_cast&lt;u64&gt;(threadCount) * incrementCount);
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Waits In The OS While The Holder Keeps It"</span>, <span class="s">"[sync]"</span>)
-{
-	<span class="k">constexpr</span> u32 threadCount = 3;
-
-	AdaptiveLock lock;
-	u32 sharedValue = 0;
-
-	<span class="c">// The main thread holds the lock much longer than the spin</span>
-	lock.Lock();
-
-	std::thread threads[threadCount];
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread = std::thread([&amp;lock, &amp;sharedValue]()
-		{
-			lock.Lock();
-			++sharedValue;
-			lock.Unlock();
-		});
-	}
-
-	std::this_thread::sleep_for(std::chrono::milliseconds(20));
-
-	<span class="c">// State 2: one or more threads wait in the OS</span>
-	REQUIRE(lock.m_state.load() == 2);
-	REQUIRE(sharedValue == 0);
-
-	lock.Unlock();
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread.join();
-	}
-
-	REQUIRE(sharedValue == threadCount);
-	REQUIRE(lock.m_state.load() == 0);
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Unlocks On A Different Thread"</span>, <span class="s">"[sync]"</span>)
-{
-	AdaptiveLock lock;
-	lock.Lock();
-
-	std::thread unlockThread([&amp;lock]()
-	{
-		lock.Unlock();
-	});
-
-	unlockThread.join();
-
-	REQUIRE(lock.TryLock());
-	lock.Unlock();
-}</code></pre></div>
 		<div class="keys">
 			<h3>Key points</h3>
 			<ul>

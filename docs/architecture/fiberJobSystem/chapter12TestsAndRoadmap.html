@@ -1328,7 +1328,7 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 		<h2>Phases</h2>
 		<p>Do the phases in order. Each phase ends with its tests green on win64.</p>
 		<div class="phase"><b>1</b><div><h3>Memory</h3><p><a href="../memory/chapter02Allocators.html#arrays"><code>NewArray</code> and <code>DeleteArray</code></a>. Tests: array cases of the two allocators. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>2</b><div><h3>Base modules</h3><p><a href="../platformConfig/index.html#pause"><code>CpuPause</code></a>, the <a href="../sync/index.html">sync</a> module and the <a href="../dataStruct/index.html">dataStruct</a> module. Tests: sync, dataStruct.</p></div></div>
+		<div class="phase"><b>2</b><div><h3>Base modules</h3><p><a href="../platformConfig/index.html#pause"><code>CpuPause</code></a>, the <a href="../sync/index.html">sync</a> module and the <a href="../dataStruct/index.html">dataStruct</a> module. Tests: sync, dataStruct. <b>Complete.</b></p></div></div>
 		<div class="phase"><b>3</b><div><h3>Platform</h3><p><code>Fiber</code> and <code>WorkerThread</code> with their win64 impls, the core lock and MSVC <code>/GT</code>. Tests: fiber, workerThread.</p></div></div>
 		<div class="phase"><b>4</b><div><h3>Core</h3><p><code>JobSystem</code>, <code>JobCounter</code> and the TLS file. Tests: jobSystem, without the Job Mutex cases.</p></div></div>
 		<div class="phase"><b>5</b><div><h3>Job mutex <span class="tag">Naughty Dog</span></h3>
@@ -1342,11 +1342,11 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 		<h2>AGENTS.md</h2>
 		<p>The planned code follows AGENTS.md. These additions keep the file correct. Make each one in the phase that adds the code.</p>
 		<ul>
-			<li><b>§1.1 table:</b> remove "planned, no code" from <code>sync</code> and <code>dataStruct</code> in phase 2, and from the job system in phase 3.</li>
+			<li><b>§1.1 table:</b> remove "planned, no code" from the job system in phase 3.</li>
 			<li><b>§2.3, phase 3:</b> add <code>jobSystem/**/platform/&lt;tag&gt;/*.cpp</code> as a place for OS calls. SDL3 has no fibers and no core lock.</li>
 			<li><b>§9, phase 3:</b> add MSVC <code>/GT</code> for fiber-safe TLS.</li>
 		</ul>
-		<p>In the same phase, remove the "Planned" notes from the doc of each module.</p>
+		<p>Phases 1 and 2 already made their changes.</p>
 	</div>
 </section>
 

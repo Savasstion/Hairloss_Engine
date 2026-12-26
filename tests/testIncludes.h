@@ -5,6 +5,8 @@
 
 #include "../src/memory/memoryIncludes.h"
 #include "../src/window/windowIncludes.h"
+#include "../src/sync/syncIncludes.h"
+#include "../src/dataStruct/dataStructIncludes.h"
 
 // Test-owned heap and the allocator it creates
 // Example use: TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST); testHeap.GetAllocator()->NewObject<Foo>();

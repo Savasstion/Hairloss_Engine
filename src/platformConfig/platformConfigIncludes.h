@@ -16,6 +16,15 @@
 #include <vector>
 #include <algorithm>
 #include <memory_resource>
+#include <atomic>
+#include <thread>
+#include <chrono>
+
+#if defined(HW_X64) || defined(HW_X86)
+	#include <immintrin.h>
+#endif	// HW_X64 || HW_X86
+
+#include "platformConfigUtils.h"
 
 #include "../logging/loggingIncludes.h"
 #include "../memory/memoryIncludes.h"

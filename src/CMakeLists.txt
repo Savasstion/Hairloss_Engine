@@ -11,6 +11,7 @@ add_executable(${PROJECT_NAME}
 	memory/allocator/cpuHeapFreeListAllocator.cpp
 	memory/allocator/memoryResource/noGrowthMemoryResource.cpp
 	memory/allocator/memoryResource/freeListMemoryResource.cpp
+	sync/adaptiveLock.cpp
 )
 
 target_sources(${PROJECT_NAME} PRIVATE
@@ -20,6 +21,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	platformConfig/platformConfigDefines.h
 	platformConfig/platformConfigIncludes.h
 	platformConfig/platformConfigTypes.h
+	platformConfig/platformConfigUtils.h
 	platformConfig/platform/win64/win64PlatformIncludes.h
 	platformConfig/platform/win64/win64PlatformDefines.h
 	platformConfig/platform/win64/win64PlatformTypes.h
@@ -50,6 +52,11 @@ target_sources(${PROJECT_NAME} PRIVATE
 	memory/allocator/memoryResource/memoryResourceTypes.h
 	memory/allocator/memoryResource/noGrowthMemoryResource.h
 	memory/allocator/memoryResource/freeListMemoryResource.h
+	sync/syncIncludes.h
+	sync/syncDefines.h
+	sync/adaptiveLock.h
+	dataStruct/dataStructIncludes.h
+	dataStruct/mpmcQueue.h
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vendor)

@@ -32,8 +32,8 @@ This file has the rules for all modules. The design, the usage and the caveats o
 | `src/window/` | `Window` and its platform impl | [window doc](docs/architecture/window/index.html) |
 | `src/logging/` | `Log` / `DebugLog` family | [logging doc](docs/architecture/logging/index.html) |
 | `src/memory/` | `CpuHeap`, allocators, pmr resources, size helpers | [memory doc](docs/architecture/memory/index.html) |
-| `src/sync/` (planned, no code) | `AdaptiveLock` | [sync doc](docs/architecture/sync/index.html) |
-| `src/dataStruct/` (planned, no code) | `MpmcQueue` | [dataStruct doc](docs/architecture/dataStruct/index.html) |
+| `src/sync/` | `AdaptiveLock` | [sync doc](docs/architecture/sync/index.html) |
+| `src/dataStruct/` | `MpmcQueue` | [dataStruct doc](docs/architecture/dataStruct/index.html) |
 | Job system (planned, no code) | Fiber-based job system | [fiberJobSystem/](docs/architecture/fiberJobSystem/index.html) |
 
 ### 1.2 Keep the docs correct
@@ -151,7 +151,7 @@ If you call it like a function, put it in Utils. If it names a value or a switch
   that type by value. For an example, see the [memory doc](docs/architecture/memory/index.html#includes).
 
 ### 3.3 Global include hub: `platformConfigIncludes.h`
-All modules include this hub. It includes the defines, the typedefs, the std headers, logging, memory, and then the
+All modules include this hub. It includes the defines, the typedefs, the std headers, the utils, logging, memory, and then the
 OS/framework headers. For the full order and its results, see
 the [platformConfig doc](docs/architecture/platformConfig/index.html#hub).
 
@@ -352,7 +352,7 @@ public:
 - Classes that own a raw pointer or a resource (`Window`, `CpuHeap`, allocators) `= delete` their copy
   constructor and copy assignment.
 - Headers only declare. The exceptions are templates (`logging.h`, `CpuHeapAllocator::NewObject` /
-  `DeleteObject` / `NewArray` / `DeleteArray`) and Utils helpers.
+  `DeleteObject` / `NewArray` / `DeleteArray`, `MpmcQueue`) and Utils helpers.
 - Define the methods in the `.cpp` in the same order as the header.
 
 ### 6.2 Lifecycle: Clear / Release
