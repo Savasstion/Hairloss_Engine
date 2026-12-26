@@ -42,6 +42,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	memory/memoryIncludes.h
 	memory/memoryUtils.h
 	memory/cpuHeap/cpuHeapIncludes.h
+	memory/cpuHeap/cpuHeapDefines.h
 	memory/cpuHeap/cpuHeapTypes.h
 	memory/cpuHeap/cpuHeap.h
 	memory/cpuHeap/platform/win64/win64CpuHeapImpl.h

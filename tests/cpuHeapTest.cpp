@@ -75,3 +75,34 @@ TEST_CASE("CpuHeap Creates A Free List Allocator", "[memory]")
 	REQUIRE(cpuHeap.GetAllocator() != nullptr);
 	REQUIRE(cpuHeap.GetAllocator()->m_allocatorType == AllocatorType::FREE_LIST);
 }
+
+TEST_CASE("CpuHeap Keeps Its Name Until Release", "[memory]")
+{
+	CpuHeap cpuHeap;
+	REQUIRE(std::string_view(cpuHeap.GetName()).empty());
+
+	// The heap copies the name
+	c8 name[] = "Level heap";
+	REQUIRE(cpuHeap.AllocateHeap(CpuHeapCreationDesc{ KB(64), 0, AllocatorType::MONOTONIC, name }));
+	name[0] = 'X';
+
+	// A second call fails and does not change the name
+	REQUIRE_FALSE(cpuHeap.AllocateHeap(CpuHeapCreationDesc{ KB(64), 0, AllocatorType::MONOTONIC, "Other heap" }));
+
+	REQUIRE(std::string_view(cpuHeap.GetName()) == "Level heap");
+
+	REQUIRE(cpuHeap.Release());
+	REQUIRE(std::string_view(cpuHeap.GetName()).empty());
+}
+
+TEST_CASE("CpuHeap Uses A Default Name And Cuts Long Names", "[memory]")
+{
+	CpuHeap unnamedHeap;
+	REQUIRE(unnamedHeap.AllocateHeap(CpuHeapCreationDesc{ KB(64) }));
+	REQUIRE(std::string_view(unnamedHeap.GetName()) == pDefaultCpuHeapName);
+
+	const std::string_view longName = "A heap name that has many more characters than the buffer";
+	CpuHeap longNameHeap;
+	REQUIRE(longNameHeap.AllocateHeap(CpuHeapCreationDesc{ KB(64), 0, AllocatorType::MONOTONIC, longName.data() }));
+	REQUIRE(std::string_view(longNameHeap.GetName()) == longName.substr(0, cpuHeapNameSizeInBytes - 1));
+}

@@ -31,7 +31,8 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 	{
 		defaultAppHeapCapacityInBytes,
 		0,
-		AllocatorType::FREE_LIST
+		AllocatorType::FREE_LIST,
+		pDefaultAppHeapName
 	};
 
 	if (!appHeap.AllocateHeap(cpuHeapDesc))

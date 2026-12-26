@@ -50,7 +50,8 @@ b8 StartExampleApp(ExampleApp&amp; app)
 	{
 		defaultJobSystemHeapCapacityInBytes,
 		0,
-		AllocatorType::MONOTONIC
+		AllocatorType::MONOTONIC,
+		<span class="s">"Job system heap"</span>
 	};
 
 	<span class="k">if</span> (!app.m_jobSystemHeap.AllocateHeap(heapDesc))

@@ -1,4 +1,5 @@
 #pragma once
 
-// App heap size
+// App heap
 constexpr u64 defaultAppHeapCapacityInBytes = MB(1);
+constexpr const char* pDefaultAppHeapName = "App heap";

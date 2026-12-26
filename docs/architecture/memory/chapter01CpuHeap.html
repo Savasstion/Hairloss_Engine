@@ -23,7 +23,8 @@ CpuHeapCreationDesc heapDesc
 {
 	MB(4),
 	0,
-	AllocatorType::FREE_LIST
+	AllocatorType::FREE_LIST,
+	<span class="s">"Level heap"</span>
 };
 
 <span class="k">if</span> (!heap.AllocateHeap(heapDesc))
@@ -43,8 +44,20 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 				<tr><td><code>m_capacityInBytes</code></td><td>Size of the heap. It must be larger than 0.</td></tr>
 				<tr><td><code>m_alignmentInBytes</code></td><td>Base alignment. 0 = platform default</td></tr>
 				<tr><td><code>m_allocatorType</code></td><td>Allocator to create. Zero = <code>MONOTONIC</code></td></tr>
+				<tr><td><code>m_pName</code></td><td>Name in the logs. <code>nullptr</code> = "Unnamed heap"</td></tr>
 			</tbody>
 		</table></div>
+		<h3>Heap name</h3>
+		<p>Each heap has a name, in all builds. <code>GetName()</code> returns it. The log lines of <code>CpuHeap</code> have the name, so that you can see which heap allocates and releases its memory. These lines are <code>DebugLog</code> lines, so only debug builds print them:</p>
+		<div class="code"><header><span>Example: log of a debug build</span><button type="button">Copy</button></header><pre><code>[DEBUG][LOG] CpuHeap::AllocateHeap: Heap "Level heap" allocated 4194304 bytes
+[DEBUG][LOG] CpuHeap::CreateAllocator: Heap "Level heap" created CpuHeapFreeListAllocator
+[DEBUG][LOG] CpuHeap::Release: Heap "Level heap" deleted its allocator
+[DEBUG][LOG] CpuHeap::Release: Heap "Level heap" released 4194304 bytes</code></pre></div>
+		<ul>
+			<li><code>CpuHeap</code> copies the name into <code>m_name</code>, a buffer of 32 bytes. The name uses no memory of the heap, and the caller does not need to keep the string.</li>
+			<li>A name of more than 31 characters loses its end.</li>
+			<li><code>GetName()</code> returns <code>""</code> before <code>AllocateHeap</code> and after <code>Release()</code>.</li>
+		</ul>
 	</div>
 </section>
 
@@ -74,7 +87,7 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 			<li><code>Release</code> gives the memory back with <code>VirtualFree</code>.</li>
 		</ul>
 		<h3>Add a platform</h3>
-		<p>Add <code>cpuHeap/platform/&lt;tag&gt;/&lt;tag&gt;CpuHeapImpl.h/.cpp</code> and an <code>#elif</code> in <code>cpuHeapIncludes.h</code>. See also <a href="../platformConfig/index.html#change">platformConfig</a>.</p>
+		<p>Add <code>cpuHeap/platform/&lt;tag&gt;/&lt;tag&gt;CpuHeapImpl.h/.cpp</code> and an <code>#elif</code> in <code>cpuHeapIncludes.h</code>. <code>CpuHeap</code> logs the allocation and the release with the name. The impl logs only the errors of the OS. See also <a href="../platformConfig/index.html#change">platformConfig</a>.</p>
 		<div class="keys">
 			<h3>Key points</h3>
 			<ul>

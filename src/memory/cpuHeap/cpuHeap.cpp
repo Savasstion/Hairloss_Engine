@@ -18,6 +18,7 @@ b8 CpuHeap::Clear()
 {
 	m_pCpuHeapImpl	= nullptr;
 	m_pAllocator	= nullptr;
+	m_name[0]		= '\0';
 
 	return true;
 }
@@ -35,14 +36,36 @@ b8 CpuHeap::Release()
 		delete m_pAllocator;
 
 		DebugLog(
-			"{}: Allocator deleted",
-			__FUNCTION__
+			"{}: Heap \"{}\" deleted its allocator",
+			__FUNCTION__,
+			GetName()
 		);
 	}
 
 	if (m_pCpuHeapImpl)
 	{
+		const b8 isAllocated		= IsAllocated();
+		const u64 capacityInBytes	= GetCapacity();
+
 		isReleased = m_pCpuHeapImpl->Release();
+		if (isAllocated && isReleased)
+		{
+			DebugLog(
+				"{}: Heap \"{}\" released {} bytes",
+				__FUNCTION__,
+				GetName(),
+				capacityInBytes
+			);
+		}
+		else if (!isReleased)
+		{
+			DebugLogError(
+				"{}: Heap \"{}\" did not release its memory",
+				__FUNCTION__,
+				GetName()
+			);
+		}
+
 		delete m_pCpuHeapImpl;
 	}
 
@@ -66,18 +89,39 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 		return false;
 	}
 
+	// A heap that is already allocated keeps its name
+	if (!IsAllocated())
+	{
+		SetName(desc.m_pName);
+	}
+
 	if (!m_pCpuHeapImpl->AllocateHeap(desc))
 	{
+		DebugLogError(
+			"{}: Heap \"{}\": allocation of {} bytes failed",
+			__FUNCTION__,
+			GetName(),
+			desc.m_capacityInBytes
+		);
+
 		return false;
 	}
+
+	DebugLog(
+		"{}: Heap \"{}\" allocated {} bytes",
+		__FUNCTION__,
+		GetName(),
+		GetCapacity()
+	);
 
 	if (!CreateAllocator(desc.m_allocatorType))
 	{
 		m_pCpuHeapImpl->Release();
 
 		DebugLogError(
-			"{}: Allocator creation failed, heap memory released",
-			__FUNCTION__
+			"{}: Heap \"{}\": allocator creation failed, heap memory released",
+			__FUNCTION__,
+			GetName()
 		);
 
 		return false;
@@ -104,6 +148,11 @@ b8 CpuHeap::IsAllocated() const
 CpuHeapAllocator* CpuHeap::GetAllocator() const
 {
 	return m_pAllocator;
+}
+
+const char* CpuHeap::GetName() const
+{
+	return m_name;
 }
 
 // Creates (CRT new) and initializes the allocator for allocatorType over the memory of this heap.
@@ -148,10 +197,19 @@ b8 CpuHeap::CreateAllocator(const AllocatorType allocatorType)
 	m_pAllocator = pAllocator;
 
 	DebugLog(
-		"{}: Created {}",
+		"{}: Heap \"{}\" created {}",
 		__FUNCTION__,
+		GetName(),
 		pAllocatorName
 	);
 
 	return true;
+}
+
+// Copies the name, so that the caller does not need to keep it. nullptr selects pDefaultCpuHeapName.
+void CpuHeap::SetName(const char* pName)
+{
+	const std::string_view name	= pName ? pName : pDefaultCpuHeapName;
+	const size_t length			= name.copy(m_name, cpuHeapNameSizeInBytes - 1);
+	m_name[length]				= '\0';
 }

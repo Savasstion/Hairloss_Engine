@@ -2,6 +2,7 @@
 
 #include "../memoryIncludes.h"
 
+#include "cpuHeapDefines.h"
 #include "cpuHeapTypes.h"
 
 #if defined(OS_WINDOWS) && defined(HW_X64)

@@ -38,14 +38,6 @@ b8 CpuHeapImpl::Release()
 				GetLastError()
 			);
 		}
-		else
-		{
-			DebugLog(
-				"{}: Released {} bytes",
-				__FUNCTION__,
-				m_capacity
-			);
-		}
 	}
 
 	Clear();
@@ -121,12 +113,6 @@ b8 CpuHeapImpl::AllocateHeap(const CpuHeapCreationDesc& desc)
 	m_pBase			= static_cast<std::byte*>(pBaseRawPtr);
 	m_capacity		= desc.m_capacityInBytes;
 	m_isAllocated	= true;
-
-	DebugLog(
-		"{}: Allocated {} bytes",
-		__FUNCTION__,
-		m_capacity
-	);
 
 	return true;
 }

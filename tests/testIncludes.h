@@ -17,7 +17,7 @@ struct TestCpuHeap
 	// Fails the test during setup if it cannot allocate the heap
 	TestCpuHeap(const u64 capacityInBytes, const AllocatorType allocatorType = AllocatorType::MONOTONIC)
 	{
-		REQUIRE(m_cpuHeap.AllocateHeap(CpuHeapCreationDesc{ capacityInBytes, 0, allocatorType }));
+		REQUIRE(m_cpuHeap.AllocateHeap(CpuHeapCreationDesc{ capacityInBytes, 0, allocatorType, "Test heap" }));
 		REQUIRE(m_cpuHeap.GetAllocator() != nullptr);
 	}
 
