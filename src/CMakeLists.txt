@@ -13,6 +13,10 @@ add_executable(${PROJECT_NAME}
 	memory/allocator/memoryResource/freeListMemoryResource.cpp
 	memory/allocator/memoryResource/lockedMemoryResource.cpp
 	sync/adaptiveLock.cpp
+	jobSystem/fiber/fiber.cpp
+	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
+	jobSystem/workerThread/workerThread.cpp
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
 )
 
 target_sources(${PROJECT_NAME} PRIVATE
@@ -60,6 +64,18 @@ target_sources(${PROJECT_NAME} PRIVATE
 	sync/adaptiveLock.h
 	dataStruct/dataStructIncludes.h
 	dataStruct/mpmcQueue.h
+	jobSystem/jobSystemIncludes.h
+	jobSystem/jobSystemTypes.h
+	jobSystem/fiber/fiberIncludes.h
+	jobSystem/fiber/fiberDefines.h
+	jobSystem/fiber/fiberTypes.h
+	jobSystem/fiber/fiber.h
+	jobSystem/fiber/platform/win64/win64FiberImpl.h
+	jobSystem/workerThread/workerThreadIncludes.h
+	jobSystem/workerThread/workerThreadDefines.h
+	jobSystem/workerThread/workerThreadTypes.h
+	jobSystem/workerThread/workerThread.h
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vendor)

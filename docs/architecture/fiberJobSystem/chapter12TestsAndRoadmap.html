@@ -32,7 +32,7 @@
 		</table></div>
 		<p>The test machine has 4 logical cores. Most cases ask for 4 workers or fewer, so each worker gets its own core. Only the 32-worker case repeats the cores and logs the warning. The core case uses the default count: 4 workers on cores 0 to 3, with worker 0 and the main thread on core 0.</p>
 		<p>On Linux, a new thread gets the core mask of the thread that creates it. Because of this, after the first job system case, the thread case of <a href="../dataStruct/index.html#code"><code>MpmcQueue</code></a> runs all its threads on one core. It takes about 2 s, not 80 ms, and it still passes. This is a hard case for <code>AdaptiveLock</code>. On Windows, a new thread gets the mask of the process.</p>
-		<p><b>Not tested yet:</b> the win64 impls at run time. MinGW only compiles them. Phase 3 and phase 4 end with the same cases on win64, with MSVC and <code>ctest</code>.</p>
+		<p><b>win64:</b> phase 3 ran the 5 fiber and workerThread cases with MSVC on Windows 11. 300 of 300 runs in Release, 100 of 100 runs in Release on one core and 100 of 100 runs in Debug passed. The job system cases run on win64 in phase 4.</p>
 		<h3>Cases</h3>
 		<div class="tbl"><table>
 			<thead><tr><th>File</th><th>Case</th><th>Checks</th></tr></thead>
@@ -63,7 +63,7 @@
 			</tbody>
 		</table></div>
 		<p>These are 24 cases. The other 18 cases of the test run are in the docs of the other modules: <a href="../sync/index.html#rules">sync</a> (4), <a href="../dataStruct/index.html#code">dataStruct</a> (3) and <a href="../memory/chapter02Allocators.html#arrays">memory</a> (2 new cases and 9 old cases). After the run, <code>DeleteArray</code> got a check of the type. The win64 tests of phase 1 pass with this change.</p>
-		<p>The test code of <code>fiber</code> and <code>workerThread</code> is in chapters 4 and 5. This is the job system test file.</p>
+		<p><code>tests/</code> has the fiber and workerThread cases. This is the planned job system test file.</p>
 		<div class="code"><header><span>tests/jobSystemTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
 
 <span class="p">#pragma region TEST_JOBS</span>
@@ -1329,7 +1329,7 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 		<p>Do the phases in order. Each phase ends with its tests green on win64.</p>
 		<div class="phase"><b>1</b><div><h3>Memory</h3><p><a href="../memory/chapter02Allocators.html#arrays"><code>NewArray</code> and <code>DeleteArray</code></a>. Tests: array cases of the two allocators. <b>Complete.</b></p></div></div>
 		<div class="phase"><b>2</b><div><h3>Base modules</h3><p><a href="../platformConfig/index.html#pause"><code>CpuPause</code></a>, the <a href="../sync/index.html">sync</a> module and the <a href="../dataStruct/index.html">dataStruct</a> module. Tests: sync, dataStruct. <b>Complete.</b></p></div></div>
-		<div class="phase"><b>3</b><div><h3>Platform</h3><p><code>Fiber</code> and <code>WorkerThread</code> with their win64 impls, the core lock and MSVC <code>/GT</code>. Tests: fiber, workerThread.</p></div></div>
+		<div class="phase"><b>3</b><div><h3>Platform</h3><p><code>Fiber</code> and <code>WorkerThread</code> with their win64 impls, the core lock and MSVC <code>/GT</code>. Tests: fiber, workerThread. <b>Complete.</b></p></div></div>
 		<div class="phase"><b>4</b><div><h3>Core</h3><p><code>JobSystem</code>, <code>JobCounter</code> and the TLS file. Tests: jobSystem, without the Job Mutex cases.</p></div></div>
 		<div class="phase"><b>5</b><div><h3>Job mutex <span class="tag">Naughty Dog</span></h3>
 			<p>A <code>JobMutex</code> for sections that hold a lock for a long time. If the mutex is taken, the fiber waits, not the worker. <a href="chapter13JobMutex.html">Chapter 13</a> shows the design and the code.</p>
@@ -1340,13 +1340,7 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 <section id="agents">
 	<div class="wrap">
 		<h2>AGENTS.md</h2>
-		<p>The planned code follows AGENTS.md. These additions keep the file correct. Make each one in the phase that adds the code.</p>
-		<ul>
-			<li><b>§1.1 table:</b> remove "planned, no code" from the job system in phase 3.</li>
-			<li><b>§2.3, phase 3:</b> add <code>jobSystem/**/platform/&lt;tag&gt;/*.cpp</code> as a place for OS calls. SDL3 has no fibers and no core lock.</li>
-			<li><b>§9, phase 3:</b> add MSVC <code>/GT</code> for fiber-safe TLS.</li>
-		</ul>
-		<p>Phases 1 and 2 already made their changes.</p>
+		<p>The planned code follows AGENTS.md. Phases 1 to 3 already made their changes to that file. Phases 4 and 5 change only the row of the job system in the §1.1 table.</p>
 	</div>
 </section>
 
@@ -1386,20 +1380,20 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 			<h3>Key points</h3>
 			<ul>
 				<li>All planned code ran in a Linux test build: 300 of 300 runs at <code>-O2</code>, and ThreadSanitizer found nothing.</li>
-				<li>The win64 impls only compile so far. Phases 3 and 4 end with the same cases on win64.</li>
+				<li>The fiber and workerThread cases pass on win64. The job system cases run there in phase 4.</li>
 				<li>Do the phases in order. Each phase ends with its tests green on win64.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Why do the long runs repeat the wait cases 3000 times?</summary><p>Some bugs in waits and wake-ups occur only in a rare order of thread steps. Many runs make that order more likely in the test.</p></details>
-			<details><summary>What must phase 3 prove on win64 before phase 4 starts?</summary><p>That <code>Fiber</code> and <code>WorkerThread</code> work at run time: the fiber and workerThread cases pass with MSVC and <code>ctest</code>.</p></details>
+			<details><summary>What did phase 3 find on win64 that the Linux tests did not show?</summary><p>If commit and reserve are the same, Windows gives each fiber a stack of 1 MiB. The impl now commits less than it reserves.</p></details>
 		</div>
 	</div>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter11WriteJobs.html"><small>Previous · Chapter 11</small>Write jobs</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter13JobMutex.html"><small>Next · Chapter 13</small>Job mutex</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No job system code is in src/ yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 4 of 14 · Base parts</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 14</div><h1>Fibers</h1><p class="lead">A fiber is the part that lets a job wait with no blocked thread. This chapter explains what a fiber holds, what a switch does and how the win64 impl creates fibers. It also explains why thread-local storage needs care.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a fiber holds and what a switch saves</li><li>tell why a worker thread must convert itself to a fiber first</li><li>read the Fiber abstraction and its win64 impl</li><li>tell why all TLS access is in one cpp file</li></ul></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 14</div><h1>Fibers</h1><p class="lead">A fiber is the part that lets a job wait with no blocked thread. This chapter explains what a fiber holds, what a switch does and how the win64 impl creates fibers. It also explains why thread-local storage needs care.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a fiber holds and what a switch saves</li><li>tell why a worker thread must convert itself to a fiber first</li><li>create a fiber, switch to it and delete it</li><li>tell how much stack a job can use</li><li>tell why all TLS access is in one cpp file</li></ul></div></div></div>
 <main>
 <section id="what">
 	<div class="wrap">
@@ -54,397 +54,47 @@
 
 <section id="code">
 	<div class="wrap">
-		<h2>The code</h2>
+		<h2>Use a fiber</h2>
 		<p><code>Fiber</code> is the abstraction, and <code>FiberImpl</code> is the win64 impl, as in AGENTS.md. The win64 impl uses the Win32 fiber API directly, because SDL3 has no fibers.</p>
 		<ul>
-			<li><code>CreateFiberContext</code> calls <code>CreateFiberEx</code>. It reserves and commits the full stack at creation, so no guard page fault occurs in a frame. The OS owns the stack, as the framework owns framework memory.</li>
+			<li><code>CreateFiberContext</code> calls <code>CreateFiberEx</code>. It creates the stack, as <a href="#stack">The stack</a> shows. The OS owns the stack, as the framework owns framework memory.</li>
 			<li><code>FIBER_FLAG_FLOAT_SWITCH</code> also saves the floating-point state at each switch. Game code uses floats in all jobs, so this is necessary.</li>
 			<li><code>NativeFiberEntry</code> is the Win32 start routine. It calls the engine entry point. A return from a fiber stops the thread, so if the entry point returns, the function aborts.</li>
 			<li><code>SwitchTo</code> calls <code>SwitchToFiber</code>. Call it only on the fiber that runs now.</li>
 		</ul>
-		<div class="code"><header><span>src/jobSystem/fiber/fiberIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="p">#include "../jobSystemIncludes.h"</span>
-
-<span class="p">#include "fiberTypes.h"</span>
-
-<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
-<span class="p">	#include "platform/win64/win64FiberImpl.h"</span>
-<span class="p">#endif</span>
-
-<span class="p">#include "fiber.h"</span></code></pre></div>
-		<div class="code"><header><span>src/jobSystem/fiber/fiberTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// Fiber function. It must never return: on win64, a return stops the thread.</span>
-<span class="c">// Example use: void FiberMain(void* pParam);</span>
-<span class="k">using</span> FiberEntryPoint = <span class="k">void</span>(*)(<span class="k">void</span>* pParam);
-
-<span class="c">// Fiber creation parameters</span>
-<span class="c">// m_stackSizeInBytes: reserved and committed at creation</span>
-<span class="k">struct</span> FiberCreationDesc
-{
-	FiberEntryPoint m_pEntryPoint;
-	<span class="k">void</span>* m_pParam;
-	u64 m_stackSizeInBytes;
-};</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/fiber/fiber.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// Platform-agnostic fiber: a stack and saved registers. It sends all calls to FiberImpl.</span>
-<span class="c">// m_pAllocator: not owned. It must stay alive longer than the fiber.</span>
-<span class="c">// m_pFiberImpl: owned, allocated from m_pAllocator</span>
-<span class="c">// CreateFiberContext() or ConvertCurrentThread(): call one of them, one time</span>
-<span class="c">// SwitchTo(): call it only on the fiber that runs now on the current thread</span>
-<span class="c">// Release(): do not call it on the fiber that runs now</span>
-<span class="k">class</span> Fiber
-{
-<span class="k">public</span>:
-	CpuHeapAllocator* m_pAllocator;
-	FiberImpl* m_pFiberImpl;
-
-	Fiber(CpuHeapAllocator* pAllocator);
-	~Fiber();
-	Fiber(<span class="k">const</span> Fiber&amp;) = <span class="k">delete</span>;
-	Fiber&amp; <span class="k">operator</span>=(<span class="k">const</span> Fiber&amp;) = <span class="k">delete</span>;
-	b8 Clear();
-	b8 Release();
-
-	b8 CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc);
-	b8 ConvertCurrentThread();
-	b8 RevertCurrentThread();
-	b8 SwitchTo(Fiber* pTargetFiber);
-	<span class="k">void</span>* GetNativeFiberHandle() <span class="k">const</span>;
-};</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/fiber/fiber.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "fiberIncludes.h"</span>
-
-<span class="c">// Allocates the FiberImpl from pAllocator. It does not create the OS fiber. To create it, call CreateFiberContext().</span>
-<span class="c">// Without an allocator, it logs and keeps the impl as nullptr. Then, later calls fail safely.</span>
-Fiber::Fiber(CpuHeapAllocator* pAllocator)
-{
-	Clear();
-
-	m_pAllocator = pAllocator;
-	<span class="k">if</span> (!m_pAllocator)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber needs an allocator"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span>;
-	}
-
-	m_pFiberImpl = m_pAllocator-&gt;NewObject&lt;FiberImpl&gt;();
-}
-
-Fiber::~Fiber()
-{
-	Release();
-}
-
-b8 Fiber::Clear()
-{
-	m_pAllocator	= <span class="k">nullptr</span>;
-	m_pFiberImpl	= <span class="k">nullptr</span>;
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Deletes the FiberImpl. The FiberImpl destructor deletes the OS fiber.</span>
-b8 Fiber::Release()
-{
-	<span class="k">if</span> (m_pAllocator)
-	{
-		m_pAllocator-&gt;DeleteObject(m_pFiberImpl);
-	}
-
-	Clear();
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-b8 Fiber::CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc)
-{
-	<span class="k">if</span> (!m_pFiberImpl)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber implementation was not allocated"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> m_pFiberImpl-&gt;CreateFiberContext(desc);
-}
-
-b8 Fiber::ConvertCurrentThread()
-{
-	<span class="k">if</span> (!m_pFiberImpl)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber implementation was not allocated"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> m_pFiberImpl-&gt;ConvertCurrentThread();
-}
-
-b8 Fiber::RevertCurrentThread()
-{
-	<span class="k">if</span> (!m_pFiberImpl)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber implementation was not allocated"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> m_pFiberImpl-&gt;RevertCurrentThread();
-}
-
-<span class="c">// Saves the registers of this fiber and resumes pTargetFiber.</span>
-<span class="c">// The function returns only when a different fiber switches back to this fiber, possibly on a different thread.</span>
-b8 Fiber::SwitchTo(Fiber* pTargetFiber)
-{
-	<span class="k">if</span> (!m_pFiberImpl)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber implementation was not allocated"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> m_pFiberImpl-&gt;SwitchTo(pTargetFiber);
-}
-
-<span class="c">// Returns the type-erased OS fiber (the Win32 fiber address on win64). Returns nullptr if there is no fiber.</span>
-<span class="k">void</span>* Fiber::GetNativeFiberHandle() <span class="k">const</span>
-{
-	<span class="k">return</span> m_pFiberImpl ? m_pFiberImpl-&gt;GetNativeFiberHandle() : <span class="k">nullptr</span>;
-}</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/fiber/platform/win64/win64FiberImpl.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// win64 fiber impl over the Win32 fiber API</span>
-<span class="c">// m_pNativeFiber: owned if m_isThreadFiber is false. Release() calls DeleteFiber.</span>
-<span class="c">// m_isThreadFiber: true after ConvertCurrentThread(). Call RevertCurrentThread() on the same thread.</span>
-<span class="k">class</span> FiberImpl
-{
-<span class="k">public</span>:
-	<span class="k">void</span>* m_pNativeFiber;
-	FiberEntryPoint m_pEntryPoint;
-	<span class="k">void</span>* m_pParam;
-	b8 m_isThreadFiber;
-
-	FiberImpl();
-	~FiberImpl();
-	b8 Clear();
-	b8 Release();
-
-	b8 CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc);
-	b8 ConvertCurrentThread();
-	b8 RevertCurrentThread();
-	b8 SwitchTo(Fiber* pTargetFiber);
-	<span class="k">void</span>* GetNativeFiberHandle() <span class="k">const</span>;
-<span class="k">private</span>:
-	<span class="k">static</span> <span class="k">void</span> WINAPI NativeFiberEntry(<span class="k">void</span>* pParam);
-};</code></pre></div>
-		<div class="code"><header><span>src/jobSystem/fiber/platform/win64/win64FiberImpl.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../fiberIncludes.h"</span>
-
-<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
-
-FiberImpl::FiberImpl()
-{
-	Clear();
-}
-
-FiberImpl::~FiberImpl()
-{
-	Release();
-}
-
-b8 FiberImpl::Clear()
-{
-	m_pNativeFiber	= <span class="k">nullptr</span>;
-	m_pEntryPoint	= <span class="k">nullptr</span>;
-	m_pParam		= <span class="k">nullptr</span>;
-	m_isThreadFiber	= <span class="k">false</span>;
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Deletes the Win32 fiber and its stack. Do not call it on the fiber that runs now.</span>
-<span class="c">// It does not delete a converted thread. Call RevertCurrentThread() on that thread.</span>
-b8 FiberImpl::Release()
-{
-	<span class="k">if</span> (m_pNativeFiber &amp;&amp; !m_isThreadFiber)
-	{
-		DeleteFiber(m_pNativeFiber);
-	}
-
-	Clear();
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Creates a Win32 fiber with its own stack. The fiber starts at the first SwitchTo() to it.</span>
-<span class="c">// It commits the full stack, so that no guard page fault occurs in a frame.</span>
-<span class="c">// FIBER_FLAG_FLOAT_SWITCH also saves the floating-point state.</span>
-b8 FiberImpl::CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc)
-{
-	<span class="k">if</span> (m_pNativeFiber)
-	{
-		DebugLogWarning(
-			<span class="s">"{}: Fiber already exists, skipping"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">if</span> (!desc.m_pEntryPoint || desc.m_stackSizeInBytes == 0)
-	{
-		DebugLogError(
-			<span class="s">"{}: Needs an entry point and a stack size"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	m_pEntryPoint	= desc.m_pEntryPoint;
-	m_pParam		= desc.m_pParam;
-
-	<span class="c">// Fiber creation</span>
-	m_pNativeFiber = CreateFiberEx(
-		static_cast&lt;SIZE_T&gt;(desc.m_stackSizeInBytes),
-		static_cast&lt;SIZE_T&gt;(desc.m_stackSizeInBytes),
-		FIBER_FLAG_FLOAT_SWITCH,
-		FiberImpl::NativeFiberEntry,
-		<span class="k">this</span>
-	);
-
-	<span class="k">if</span> (!m_pNativeFiber)
-	{
-		LogError(
-			<span class="s">"{}: CreateFiberEx with a {} byte stack failed: {}"</span>,
-			__FUNCTION__,
-			desc.m_stackSizeInBytes,
-			GetLastError()
-		);
-
-		Clear();
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Converts the current thread to a fiber. A thread must be a fiber before it can switch to other fibers.</span>
-b8 FiberImpl::ConvertCurrentThread()
-{
-	<span class="k">if</span> (m_pNativeFiber)
-	{
-		DebugLogWarning(
-			<span class="s">"{}: Fiber already exists, skipping"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	m_pNativeFiber = ConvertThreadToFiberEx(<span class="k">nullptr</span>, FIBER_FLAG_FLOAT_SWITCH);
-	<span class="k">if</span> (!m_pNativeFiber)
-	{
-		LogError(
-			<span class="s">"{}: ConvertThreadToFiberEx failed: {}"</span>,
-			__FUNCTION__,
-			GetLastError()
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	m_isThreadFiber = <span class="k">true</span>;
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Converts the current thread back to a normal thread. Call it on the thread fiber, after the last switch back.</span>
-b8 FiberImpl::RevertCurrentThread()
-{
-	<span class="k">if</span> (!m_isThreadFiber)
-	{
-		DebugLogError(
-			<span class="s">"{}: Fiber is not a converted thread"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">if</span> (!ConvertFiberToThread())
-	{
-		LogError(
-			<span class="s">"{}: ConvertFiberToThread failed: {}"</span>,
-			__FUNCTION__,
-			GetLastError()
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	Clear();
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
-{
-	<span class="k">void</span>* pTargetNativeFiber = pTargetFiber ? pTargetFiber-&gt;GetNativeFiberHandle() : <span class="k">nullptr</span>;
-	<span class="k">if</span> (!pTargetNativeFiber)
-	{
-		DebugLogError(
-			<span class="s">"{}: Target fiber does not exist"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	SwitchToFiber(pTargetNativeFiber);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="k">void</span>* FiberImpl::GetNativeFiberHandle() <span class="k">const</span>
-{
-	<span class="k">return</span> m_pNativeFiber;
-}
-
-<span class="c">// Win32 start routine. It calls the engine entry point.</span>
-<span class="c">// If the entry point returns, the function aborts, because a return from a fiber stops the thread.</span>
-<span class="k">void</span> WINAPI FiberImpl::NativeFiberEntry(<span class="k">void</span>* pParam)
-{
-	FiberImpl* pFiberImpl = static_cast&lt;FiberImpl*&gt;(pParam);
-	pFiberImpl-&gt;m_pEntryPoint(pFiberImpl-&gt;m_pParam);
-
-	LogError(
-		<span class="s">"{}: Fiber entry point returned"</span>,
-		__FUNCTION__
-	);
-
-	std::abort();
-}
-
-<span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
+		<div class="code"><header><span>Example: run a fiber from a thread</span><button type="button">Copy</button></header><pre><code>Fiber* pThreadFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
+Fiber* pPingFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
+
+<span class="c">// The thread must be a fiber before it can switch</span>
+pThreadFiber-&gt;ConvertCurrentThread();
+pPingFiber-&gt;CreateFiberContext(FiberCreationDesc{ PingFiberMain, &amp;pingData, KB(128) });
+
+<span class="c">// Runs PingFiberMain until it switches back to pThreadFiber</span>
+pThreadFiber-&gt;SwitchTo(pPingFiber);
+
+<span class="c">// Delete the stopped fiber first, then make the thread normal again</span>
+pAllocator-&gt;DeleteObject(pPingFiber);
+pThreadFiber-&gt;RevertCurrentThread();
+pAllocator-&gt;DeleteObject(pThreadFiber);</code></pre></div>
+		<p>Each of these functions returns <code>false</code> and logs if it fails. The example does not show the checks. The code is in <code>src/jobSystem/fiber/</code>, and <code>tests/fiberTest.cpp</code> has the full example.</p>
+	</div>
+</section>
+
+<section id="stack">
+	<div class="wrap">
+		<h2>The stack</h2>
+		<p><code>m_stackSizeInBytes</code> is the reserved size. The smallest size is 64 KiB (<code>minFiberStackSizeInBytes</code>). Windows makes the size larger if it is not a multiple of 64 KiB.</p>
+		<p>The impl commits the stack at creation, but not its last 16 KiB (<code>fiberStackGuardSizeInBytes</code>). Because of this, almost no page fault occurs in a frame. The guard pages are in the last 16 KiB. If a job uses too much stack, the program stops there with the error <code>0xC00000FD</code> (stack overflow).</p>
+		<p>These values are from a test on Windows 11, for a stack of 128 KiB:</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Commit</th><th>Reserve that Windows makes</th><th>Stack that a fiber can use</th><th>Result</th></tr></thead>
+			<tbody>
+				<tr><td>128 KiB</td><td>1024 KiB</td><td>1006 KiB</td><td>Bad: the size has no effect. 128 fibers reserve 128 MiB of addresses.</td></tr>
+				<tr><td>120 KiB</td><td>128 KiB</td><td>119 KiB</td><td>Bad: no guard pages. An overflow is an access violation, which is more difficult to find.</td></tr>
+				<tr><td>112 KiB</td><td>128 KiB</td><td>109 KiB</td><td>Used: the size is correct, and an overflow gives a clear error.</td></tr>
+			</tbody>
+		</table></div>
+		<p>The worker loop also uses a part of the stack. So the limit for a job is 96 KiB.</p>
 	</div>
 </section>
 
@@ -453,7 +103,7 @@ b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
 		<h2>Fiber-safe TLS</h2>
 		<p>Thread-local storage (TLS) gives each thread its own copy of a variable. The job system keeps one TLS value: the worker index of the current thread.</p>
 		<p>A fiber can stop on one thread and continue on a different thread. The compiler does not know this. It can read the TLS address one time and keep it for the full function. Then code after a wait reads the TLS of the old thread, and gets the wrong worker index.</p>
-		<p>Naughty Dog puts all TLS access in a separate cpp file. A call into a different file makes the compiler read the TLS slot again. This plan does the same, and also sets MSVC <code>/GT</code>, which tells the compiler that fibers can change the thread.</p>
+		<p>Naughty Dog puts all TLS access in a separate cpp file. A call into a different file makes the compiler read the TLS slot again. This plan does the same. The root <code>CMakeLists.txt</code> also sets MSVC <code>/GT</code>, which tells the compiler that fibers can change the thread.</p>
 		<div class="code"><header><span>src/jobSystem/jobSystemThreadLocal.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
 
 <span class="c">// Worker index of the current thread</span>
@@ -474,91 +124,17 @@ u32 GetCurrentWorkerIndex()
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Fiber Switches To A Fiber And Back: switch, convert and revert</li>
-				<li>Fiber Fails Safely</li>
+				<li>Fiber Fails Safely: no entry point, a stack that is too small, no target, no allocator</li>
 				<li>Job System Keeps The Worker Index Correct After Waits (chapter 12)</li>
 			</ul>
 		</div>
-		<div class="code"><header><span>tests/fiberTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
-
-namespace
-{
-	<span class="c">// Data for PingFiberMain</span>
-	<span class="k">struct</span> PingFiberData
-	{
-		Fiber* m_pThreadFiber;
-		Fiber* m_pPingFiber;
-		u32 m_pingCount;
-	};
-
-	<span class="c">// Adds 1 to the count, then switches back to the thread fiber. It never returns.</span>
-	<span class="k">void</span> PingFiberMain(<span class="k">void</span>* pParam)
-	{
-		PingFiberData* pData = static_cast&lt;PingFiberData*&gt;(pParam);
-		<span class="k">for</span> (;;)
-		{
-			++pData-&gt;m_pingCount;
-			pData-&gt;m_pPingFiber-&gt;SwitchTo(pData-&gt;m_pThreadFiber);
-		}
-	}
-}
-
-TEST_CASE(<span class="s">"Fiber Switches To A Fiber And Back"</span>, <span class="s">"[fiber]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-
-	Fiber* pThreadFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
-	Fiber* pPingFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
-	REQUIRE(pThreadFiber-&gt;ConvertCurrentThread());
-
-	PingFiberData pingData{ pThreadFiber, pPingFiber, 0 };
-	<span class="k">const</span> FiberCreationDesc fiberDesc
-	{
-		PingFiberMain,
-		&amp;pingData,
-		KB(64)
-	};
-
-	REQUIRE(pPingFiber-&gt;CreateFiberContext(fiberDesc));
-	REQUIRE(pPingFiber-&gt;GetNativeFiberHandle() != <span class="k">nullptr</span>);
-
-	<span class="c">// Each switch runs one loop of PingFiberMain</span>
-	<span class="k">for</span> (u32 switchIndex = 0; switchIndex &lt; 3; ++switchIndex)
-	{
-		REQUIRE(pThreadFiber-&gt;SwitchTo(pPingFiber));
-	}
-
-	REQUIRE(pingData.m_pingCount == 3);
-
-	<span class="c">// Delete the stopped fiber before the thread becomes a normal thread again</span>
-	REQUIRE(pAllocator-&gt;DeleteObject(pPingFiber));
-	REQUIRE(pThreadFiber-&gt;RevertCurrentThread());
-	REQUIRE(pAllocator-&gt;DeleteObject(pThreadFiber));
-}
-
-TEST_CASE(<span class="s">"Fiber Fails Safely"</span>, <span class="s">"[fiber]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-
-	Fiber* pFiber = pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
-	REQUIRE(!pFiber-&gt;CreateFiberContext(FiberCreationDesc{}));
-	REQUIRE(pFiber-&gt;GetNativeFiberHandle() == <span class="k">nullptr</span>);
-	REQUIRE(!pFiber-&gt;SwitchTo(<span class="k">nullptr</span>));
-	REQUIRE(!pFiber-&gt;RevertCurrentThread());
-	REQUIRE(pAllocator-&gt;DeleteObject(pFiber));
-
-	<span class="c">// Without an allocator, the fiber has no impl</span>
-	Fiber* pNoAllocatorFiber = pAllocator-&gt;NewObject&lt;Fiber&gt;(<span class="k">nullptr</span>);
-	REQUIRE(!pNoAllocatorFiber-&gt;ConvertCurrentThread());
-	REQUIRE(pAllocator-&gt;DeleteObject(pNoAllocatorFiber));
-}</code></pre></div>
 		<div class="keys">
 			<h3>Key points</h3>
 			<ul>
 				<li>A fiber is a stack and saved registers. A switch saves one set of registers and loads the other.</li>
 				<li>Each pool fiber runs the worker loop on its own stack.</li>
 				<li>A worker thread converts itself to a thread fiber before its first switch.</li>
+				<li>A stack of 128 KiB gives a job 96 KiB. An overflow stops the program.</li>
 				<li>Read TLS only through <code>jobSystemThreadLocal.cpp</code>, and read it again after each wait.</li>
 			</ul>
 		</div>
@@ -566,13 +142,14 @@ TEST_CASE(<span class="s">"Fiber Fails Safely"</span>, <span class="s">"[fiber]"
 		<div class="quiz">
 			<details><summary>Why does a fiber switch cost less than a thread switch?</summary><p>It saves and loads a few registers in user code. The OS scheduler does not run, and the thread keeps its core.</p></details>
 			<details><summary>A job reads its worker index, waits, then reads the index again. Can the two values differ?</summary><p>Yes. The fiber can continue on a different worker. The second read must call <code>GetCurrentWorkerIndex()</code> again.</p></details>
+			<details><summary>Why does the impl not commit the full stack?</summary><p>If commit and reserve are the same, Windows reserves 1 MiB. Then the stack size in the desc has no effect.</p></details>
 			<details><summary>Why must a fiber entry point never return?</summary><p>On win64, a return from a fiber stops the thread that runs it. The worker thread then ends in the middle of its work.</p></details>
 		</div>
 	</div>
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03ModuleLayout.html"><small>Previous · Chapter 3</small>Module layout</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter05ThreadsAndCores.html"><small>Next · Chapter 5</small>Worker threads and cores</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No job system code is in src/ yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

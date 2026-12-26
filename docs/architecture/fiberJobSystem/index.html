@@ -14,7 +14,7 @@
 <header class="band sea">
 	<div class="wrap hero">
 		<div class="legend">
-			<div class="status">Plan for review · Guide in 14 chapters · No job system code is in src/ yet</div>
+			<div class="status">Plan for review · Guide in 14 chapters · Phases 1 to 3 of 5 are complete</div>
 			<h1>Fiber job system plan</h1>
 			<p class="lead">Hairloss Engine will run its game and engine work as jobs on fibers. The base is the simple job system of Tobias Persson (Our Machinery, 2017). Some parts come from the Naughty Dog talk: counter wait lists, one worker for each core and an adaptive lock.</p>
 			<div class="figs">
@@ -91,10 +91,10 @@
 <section id="read">
 	<div class="wrap">
 		<h2>How to read this guide</h2>
-		<p>Read the chapters in order. Each chapter explains one part, shows its planned code and ends with key points and questions. The answers are under each question.</p>
+		<p>Read the chapters in order. Each chapter explains one part, shows its code or its use, and ends with key points and questions. The answers are under each question.</p>
 		<p>Chapters 1 and 2 give the ideas with no code. Chapter 3 shows the module, and chapters 4 and 5 build its two sub-modules. Chapters 6 to 10 explain the job system itself, one function at a time. Chapters 11 and 12 show its use and its tests. Chapter 13 adds the job mutex of a later phase. Chapter 14 tells why the plan has one job queue, and what a later scheduler must keep.</p>
 		<p>The job system uses parts of other modules, and each part has its own doc: the <a href="../sync/index.html">adaptive lock</a>, the <a href="../dataStruct/index.html">queue</a>, <a href="../memory/chapter02Allocators.html#arrays">NewArray and DeleteArray</a> and <a href="../platformConfig/index.html#pause">CpuPause</a>. Read these docs before chapter 4.</p>
-		<p>The code blocks come from the planned files. The appendix shows each file of the job system in full.</p>
+		<p>The code blocks come from the planned files. The appendix shows each planned file in full. The files of chapters 4 and 5 are in <code>src/jobSystem/</code>.</p>
 		<h3>Ideas</h3><div class="toc">
 <a href="chapter01Concepts.html"><b class="n">1</b><span>Jobs, fibers and workers</span><small>The words and the four API calls. What each part of the system does, and where each idea comes from.</small></a>
 <a href="chapter02WaitAndResume.html"><b class="n">2</b><span>One wait, step by step</span><small>A job waits for its child job. Follow the fibers through the queues, the counter and the pool.</small></a>
@@ -144,7 +144,7 @@
 	</div>
 </section>
 </main>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No job system code is in src/ yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

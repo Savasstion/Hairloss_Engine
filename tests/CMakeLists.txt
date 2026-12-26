@@ -11,12 +11,18 @@ add_executable(HairlossTest
 	../src/memory/allocator/memoryResource/freeListMemoryResource.cpp
 	../src/memory/allocator/memoryResource/lockedMemoryResource.cpp
 	../src/sync/adaptiveLock.cpp
+	../src/jobSystem/fiber/fiber.cpp
+	../src/jobSystem/fiber/platform/win64/win64FiberImpl.cpp
+	../src/jobSystem/workerThread/workerThread.cpp
+	../src/jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
 	windowTest.cpp
 	cpuHeapTest.cpp
 	cpuHeapBumpAllocatorTest.cpp
 	cpuHeapFreeListAllocatorTest.cpp
 	syncTest.cpp
 	dataStructTest.cpp
+	fiberTest.cpp
+	workerThreadTest.cpp
 )
 
 #show these in Solution Explorer

@@ -19,6 +19,9 @@ add_subdirectory(vendor)
 # (GCC/Clang already default to this). Set after vendor so third-party code keeps its own flags.
 add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/utf-8>)
 
+# Fiber-safe TLS: the compiler reads the TLS address again after each call
+add_compile_options($<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/GT>)
+
 add_subdirectory(tests)
 add_subdirectory(src)
 

@@ -34,7 +34,7 @@ This file has the rules for all modules. The design, the usage and the caveats o
 | `src/memory/` | `CpuHeap`, allocators, pmr resources, size helpers | [memory doc](docs/architecture/memory/index.html) |
 | `src/sync/` | `AdaptiveLock` | [sync doc](docs/architecture/sync/index.html) |
 | `src/dataStruct/` | `MpmcQueue` | [dataStruct doc](docs/architecture/dataStruct/index.html) |
-| Job system (planned, no code) | Fiber-based job system | [fiberJobSystem/](docs/architecture/fiberJobSystem/index.html) |
+| `src/jobSystem/` | `Fiber`, `WorkerThread`. Planned: the fiber-based job system | [fiberJobSystem doc](docs/architecture/fiberJobSystem/index.html) |
 
 ### 1.2 Keep the docs correct
 - If you change the behavior, the files or the API of a module, update its doc in the same change.
@@ -104,6 +104,7 @@ A new platform needs one `platform/<tag>/` folder and one `#elif` in each module
 | Location | Permitted |
 |---|---|
 | `platform/<tag>/` impls, `platformConfig/platform/<tag>/` | ✅ |
+| `jobSystem/**/platform/<tag>/` | ✅ direct OS calls and OS types, because SDL3 has no fibers and no core lock |
 | `<module>Types.h` / `<module>Defines.h` | ✅ only guarded framework-typed desc fields / constants |
 | `app/` entry point, `AppState` | ✅ (SDL callbacks, temporary `SDL_Renderer`) |
 | Tests | ✅ only to fill framework desc fields |
@@ -465,7 +466,7 @@ start and stop order, see the [app doc](docs/architecture/app/index.html).
   (`tests` for libraries that only the tests use).
 - List platform `.cpp` files without conditions. On other platforms, their bodies compile to nothing.
   When a second platform is added, put each file in a platform condition (`if(WIN32)`).
-- MSVC gets `/utf-8` (root `CMakeLists.txt`). Put engine-wide flags after `add_subdirectory(vendor)`.
+- MSVC gets `/utf-8` and `/GT` (root `CMakeLists.txt`). `/GT` makes TLS safe for fibers. Do not remove it. Put engine-wide flags after `add_subdirectory(vendor)`.
 - To configure and build, run `cmake --preset vs2026-x64`, then `cmake --build --preset vs2026-x64-debug`.
   Configure again after you add or move files. Do not commit `project/`.
 

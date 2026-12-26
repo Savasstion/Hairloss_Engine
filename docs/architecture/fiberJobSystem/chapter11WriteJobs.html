@@ -171,7 +171,7 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 				<tr><td>For a long section, use a <code>JobMutex</code> (chapter 13, phase 5). Until phase 5, keep sections short.</td><td>A job that waits for a job mutex stops as a fiber, and its worker runs other jobs.</td></tr>
 				<tr><td>Do not call <code>Reset()</code> or <code>Release()</code> on a heap that a job uses. Allocate the data of many small jobs before <code>RunJobs</code>.</td><td>Jobs can allocate from one heap at the same time, but <a href="../memory/chapter02Allocators.html#threads">all threads share its lock</a>.</td></tr>
 				<tr><td>Keep the data of <code>m_pParam</code> alive until the counter is 0.</td><td>The job reads it later, on a different thread.</td></tr>
-				<tr><td>Use 128 KiB of stack or less in a job. Put large data on a heap.</td><td>All fibers have one stack size. A stack overflow stops the program.</td></tr>
+				<tr><td>Use 96 KiB of stack or less in a job. Put large data on a heap.</td><td>All fibers have one stack size, and the <a href="chapter04Fibers.html#stack">guard pages and the worker loop</a> use a part of it. A stack overflow stops the program.</td></tr>
 				<tr><td>Free each counter one time, with <code>WaitForCounterAndFree</code> or <code>FreeCounter</code>. Free it only when no other code can wait on it.</td><td>The pool gives the counter to the next <code>RunJobs</code>.</td></tr>
 				<tr><td>Do not let more than 128 − workers jobs wait at the same time.</td><td>Each job that waits holds one fiber. With no free fiber, the waits spin, and they can deadlock.</td></tr>
 				<tr><td>Call SDL only on the main thread.</td><td>SDL window and render calls belong to the main thread.</td></tr>
@@ -184,41 +184,20 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 <section id="cmake">
 	<div class="wrap">
 		<h2>CMake</h2>
-		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. Also add MSVC <code>/GT</code> for fiber-safe TLS. The lists show only the files of <code>jobSystem</code>.</p>
-		<div class="code"><header><span>CMakeLists.txt, src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># Root CMakeLists.txt, after add_subdirectory(vendor)</span>
-<span class="c"># Fiber-safe TLS: the compiler reads the TLS address again after each call</span>
-add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
-
-<span class="c"># src/CMakeLists.txt: add_executable(...)</span>
+		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. The lists show only the planned files of <code>jobSystem</code>.</p>
+		<div class="code"><header><span>src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># src/CMakeLists.txt: add_executable(...)</span>
 	jobSystem/jobSystem.cpp
 	jobSystem/jobSystemThreadLocal.cpp
 	jobSystem/jobCounter.cpp
 	jobSystem/jobMutex.cpp
-	jobSystem/fiber/fiber.cpp
-	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
-	jobSystem/workerThread/workerThread.cpp
-	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
 
 <span class="c"># src/CMakeLists.txt: target_sources(...)</span>
-	jobSystem/jobSystemIncludes.h
 	jobSystem/jobSystemDefines.h
-	jobSystem/jobSystemTypes.h
 	jobSystem/jobCounter.h
 	jobSystem/jobMutex.h
 	jobSystem/jobSystem.h
-	jobSystem/fiber/fiberIncludes.h
-	jobSystem/fiber/fiberTypes.h
-	jobSystem/fiber/fiber.h
-	jobSystem/fiber/platform/win64/win64FiberImpl.h
-	jobSystem/workerThread/workerThreadIncludes.h
-	jobSystem/workerThread/workerThreadDefines.h
-	jobSystem/workerThread/workerThreadTypes.h
-	jobSystem/workerThread/workerThread.h
-	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
 
-<span class="c"># tests/CMakeLists.txt: add the 8 .cpp files above with the ../src/ prefix, and the tests</span>
-	fiberTest.cpp
-	workerThreadTest.cpp
+<span class="c"># tests/CMakeLists.txt: add the 4 .cpp files above with the ../src/ prefix, and the test</span>
 	jobSystemTest.cpp</code></pre></div>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
@@ -246,7 +225,7 @@ add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10IdleWorkers.html"><small>Previous · Chapter 10</small>Idle workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12TestsAndRoadmap.html"><small>Next · Chapter 12</small>Tests and roadmap</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No job system code is in src/ yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. src/ has the fiber and workerThread parts. The other code is planned. Chapter 12 shows the tests.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>
