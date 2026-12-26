@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>app module</title>
+<meta name="claude:search" content="Architecture doc of the app module of a C++ game engine. The entry point of the engine. It owns the application state and the root heap, and it controls the start and stop order.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="band sea">
+	<div class="wrap hero">
+		<div class="legend">
+			<div class="status">Module doc · src/app/</div>
+			<h1>app</h1>
+			<p class="lead">The entry point of the engine. It owns the application state and the root heap, and it controls the start and stop order.</p>
+			<div class="figs">
+				<div><b>4</b><span>SDL callbacks: init, event, iterate, quit</span></div>
+				<div><b>1</b><span>static <code>AppState</code></span></div>
+				<div><b>1 MB</b><span>root heap, with a <code>FREE_LIST</code> allocator</span></div>
+				<div><b>1</b><span>platform entry file: <code>win64App.cpp</code></span></div>
+			</div>
+		</div>
+		<figure class="map">
+			<svg viewBox="0 0 960 410" role="img" aria-label="SDL_AppInit creates SDL video, the root heap, the window and the renderer. SDL then calls SDL_AppEvent and SDL_AppIterate. SDL_AppQuit releases all in the reverse order. If a start step fails, SDL calls SDL_AppQuit directly.">
+				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<text class="h" x="20" y="28">SDL_AppInit</text>
+				<text class="h" x="360" y="28">Each frame</text>
+				<text class="h" x="660" y="28">SDL_AppQuit</text>
+				<rect class="box" x="20" y="44" width="240" height="60" rx="8"/><text class="t" x="34" y="70" font-weight="800">SDL video</text>
+				<path class="ln" d="M140 104V124" marker-end="url(#ah)"/>
+				<rect class="box" x="20" y="128" width="240" height="60" rx="8"/><text class="t" x="34" y="154" font-weight="800">Root heap</text>
+				<path class="ln" d="M140 188V208" marker-end="url(#ah)"/>
+				<rect class="box" x="20" y="212" width="240" height="60" rx="8"/><text class="t" x="34" y="238" font-weight="800">Window</text>
+				<path class="ln" d="M140 272V292" marker-end="url(#ah)"/>
+				<rect class="box" x="20" y="296" width="240" height="60" rx="8"/><text class="t" x="34" y="322" font-weight="800">Renderer</text>
+				<rect class="box" x="660" y="44" width="280" height="60" rx="8"/><text class="t" x="674" y="70" font-weight="800">SDL_Quit</text>
+				<path class="ln" d="M800 128V108" marker-end="url(#ah)"/>
+				<rect class="box" x="660" y="128" width="280" height="60" rx="8"/><text class="t" x="674" y="154" font-weight="800">Release the root heap</text>
+				<path class="ln" d="M800 212V192" marker-end="url(#ah)"/>
+				<rect class="box" x="660" y="212" width="280" height="60" rx="8"/><text class="t" x="674" y="238" font-weight="800">Delete the window</text>
+				<path class="ln" d="M800 296V276" marker-end="url(#ah)"/>
+				<rect class="box" x="660" y="296" width="280" height="60" rx="8"/><text class="t" x="674" y="322" font-weight="800">Destroy the renderer</text>
+				<rect class="box" x="360" y="128" width="210" height="68" rx="8"/><text class="t" x="374" y="154" font-weight="800">SDL_AppEvent</text><text class="s" x="374" y="176">stops on quit</text>
+				<rect class="box" x="360" y="212" width="210" height="68" rx="8"/><text class="t" x="374" y="238" font-weight="800">SDL_AppIterate</text><text class="s" x="374" y="260">clear and present</text>
+				<path class="ln" d="M260 326H310V246H356" marker-end="url(#ah)"/>
+				<path class="ln" d="M570 162H615V326H656" marker-end="url(#ah)"/>
+				<text class="s" x="20" y="392">The stop order (right, from bottom to top) is the reverse of the start order.</text>
+				<path class="rt" d="M260 340H656" marker-end="url(#ahr)"/>
+				<text class="s" x="458" y="362" text-anchor="middle">a start step fails</text>
+			</svg>
+			<figcaption>The magenta route is a start that fails. SDL then calls <code>SDL_AppQuit</code> directly.</figcaption>
+		</figure>
+	</div>
+</header>
+
+<main>
+<section id="files">
+	<div class="wrap">
+		<h2>Files</h2>
+		<div class="tree"><pre>src/app/
+├── appIncludes.h                  <i>module Includes header</i>
+├── appDefines.h                   <i>defaultAppHeapCapacityInBytes (1 MB)</i>
+├── appTypes.h                     <i>AppState</i>
+├── app.h / .cpp                   <i>GetAppState(), platform-agnostic</i>
+└── platform/win64/
+    └── win64App.h / .cpp          <i>SDL3 main callbacks</i></pre></div>
+		<p>The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a> §3.3, §6.4 and §8.</p>
+	</div>
+</section>
+
+<section id="state">
+	<div class="wrap">
+		<h2>AppState</h2>
+		<p><code>GetAppState()</code> returns the single static <code>AppState</code>. Entry points get the state from this function. They do not declare a different <code>AppState</code>.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Member</th><th>Contents</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_appHeap</code></td><td>Root <code>CpuHeap</code>, owned by value. For objects that stay alive for a long time</td></tr>
+				<tr><td><code>m_pWindow</code></td><td>Application window, allocated from <code>m_appHeap</code></td></tr>
+				<tr><td><code>m_pRenderer</code></td><td>Temporary <code>SDL_Renderer</code> (<code>// TODO : Make own Graphic System</code>)</td></tr>
+			</tbody>
+		</table></div>
+		<p>New render work follows the abstraction and impl pattern (AGENTS.md §2.2) and uses the <code>GAPI_</code> macros.</p>
+	</div>
+</section>
+
+<section id="entry">
+	<div class="wrap">
+		<h2>Entry point</h2>
+		<p>The app uses the SDL3 callback entry. <code>SDL_MAIN_USE_CALLBACKS</code> in <code>win64PlatformDefines.h</code> selects it. SDL supplies <code>main</code> and calls these functions:</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Callback</th><th>What it does</th></tr></thead>
+			<tbody>
+				<tr><td><code>SDL_AppInit</code></td><td>Prepares the app and gives the state to SDL through <code>*ppAppState</code></td></tr>
+				<tr><td><code>SDL_AppEvent</code></td><td>Stops the app on <code>SDL_EVENT_QUIT</code></td></tr>
+				<tr><td><code>SDL_AppIterate</code></td><td>Clears and presents one frame</td></tr>
+				<tr><td><code>SDL_AppQuit</code></td><td>Releases all resources</td></tr>
+			</tbody>
+		</table></div>
+		<ul>
+			<li><code>win64App.h</code> declares the callbacks <code>extern "C"</code> with <code>SDLCALL</code>, to match SDL.</li>
+			<li><code>SDL_AppIterate</code> and <code>SDL_AppQuit</code> get the state with <code>static_cast&lt;AppState*&gt;(pAppState)</code>.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="sdlmain">
+	<div class="wrap">
+		<h2>SDL_main.h</h2>
+		<p><code>SDL_main.h</code> defines <code>main</code>. Only the platform entry <code>.cpp</code> includes it, inside its platform and framework guards. Do not include it from an Includes header.</p>
+		<p>All <code>App.cpp</code> files can compile on all builds, but only the file for the current platform gets <code>main</code>.</p>
+		<div class="code"><header><span>src/app/platform/win64/win64App.cpp (start of the file)</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../appIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+<span class="p">#if defined(FW_SDL3)</span>
+
+<span class="p">#include &lt;SDL3/SDL_main.h&gt;</span></code></pre></div>
+	</div>
+</section>
+
+<section id="order">
+	<div class="wrap">
+		<h2>Start and stop order</h2>
+		<h3>Start: SDL_AppInit</h3>
+		<ol class="seq">
+			<li>Get the state from <code>GetAppState()</code> and give it to SDL.</li>
+			<li>Initialize SDL video.</li>
+			<li>Allocate the root heap with a <code>FREE_LIST</code> allocator.</li>
+			<li>Create the <code>Window</code> with <code>NewObject</code>, then create the OS window.</li>
+			<li>Create the temporary renderer.</li>
+		</ol>
+		<p>If a step fails, <code>SDL_AppInit</code> returns <code>SDL_APP_FAILURE</code>. SDL then calls <code>SDL_AppQuit</code>.</p>
+		<h3>Stop: SDL_AppQuit</h3>
+		<ol class="seq">
+			<li>Destroy the framework objects (the renderer).</li>
+			<li>Delete the engine objects with <code>DeleteObject</code> (the window).</li>
+			<li>Release the root heap. This also deletes its allocator.</li>
+			<li>Call <code>SDL_Quit</code>.</li>
+		</ol>
+		<p class="note"><code>SDL_AppQuit</code> can run after an incomplete start. Because of this, each step must accept objects that do not exist.</p>
+	</div>
+</section>
+
+<section id="change">
+	<div class="wrap">
+		<h2>How to change this module</h2>
+		<h3>Add a system to the app</h3>
+		<ol class="seq">
+			<li>Add a raw pointer to <code>AppState</code>, with <code>= nullptr</code>.</li>
+			<li>Create the system in <code>SDL_AppInit</code> with <code>NewObject</code>, after the systems that it uses.</li>
+			<li>Delete it in <code>SDL_AppQuit</code> with <code>DeleteObject</code>, before the systems that it uses.</li>
+			<li>Make sure that <code>defaultAppHeapCapacityInBytes</code> is sufficient. If the heap is full, the app aborts.</li>
+		</ol>
+		<h3>Add a platform</h3>
+		<p>Add <code>platform/&lt;tag&gt;/&lt;tag&gt;App.h/.cpp</code> and an <code>#elif</code> in <code>appIncludes.h</code>. See also <a href="../platformConfig/index.html#change">platformConfig</a>.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>There is one <code>AppState</code>, and <code>GetAppState()</code> gives it.</li>
+				<li>The stop order is the reverse of the start order.</li>
+				<li>Only the platform entry <code>.cpp</code> includes <code>SDL_main.h</code>.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does <code>SDL_AppQuit</code> check each pointer?</summary><p>SDL also calls it after <code>SDL_AppInit</code> fails. Then some objects do not exist.</p></details>
+			<details><summary>Why does the app release the root heap after the window?</summary><p>The window owns an <code>SDL_Window</code> outside the heap. Only its destructor destroys the <code>SDL_Window</code>.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<footer>Hairloss Engine · app module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

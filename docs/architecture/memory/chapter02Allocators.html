@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Allocators · memory module</title>
+<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: Allocators. MONOTONIC or FREE_LIST, NewObject and DeleteObject, and how to add an allocator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">memory module</a><span>Chapter 2 of 4</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 4</div><h1>Allocators</h1><p class="lead">An allocator decides how a heap gives memory and how it gets memory back. This chapter helps you to select one and to use it correctly.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>select <code>MONOTONIC</code> or <code>FREE_LIST</code></li><li>use <code>NewObject</code> and <code>DeleteObject</code> correctly</li><li>tell how the allocator classes work</li><li>add an allocator</li></ul></div></div></div>
+<main>
+<section id="select">
+	<div class="wrap">
+		<h2>Select an allocator</h2>
+		<div class="tbl"><table>
+			<thead><tr><th></th><th><code>MONOTONIC</code></th><th><code>FREE_LIST</code></th></tr></thead>
+			<tbody>
+				<tr><td>Class</td><td><code>CpuHeapBumpAllocator</code></td><td><code>CpuHeapFreeListAllocator</code></td></tr>
+				<tr><td>Use it for</td><td>Per-frame data, or data that loads one time</td><td>Objects that you create and destroy in any order</td></tr>
+				<tr><td><code>DeleteObject</code></td><td>Runs the destructor, but frees no memory until <code>Reset()</code></td><td>Frees the memory for reuse and merges the free blocks next to it</td></tr>
+				<tr><td>Cost</td><td>The fastest</td><td>O(free blocks) for each allocate and free</td></tr>
+				<tr><td>Overhead</td><td>Alignment only</td><td>16-byte header and alignment for each allocation</td></tr>
+			</tbody>
+		</table></div>
+		<p class="note">The two allocators have no locks. Do not use one heap from two threads at the same time.</p>
+	</div>
+</section>
+
+<section id="objects">
+	<div class="wrap">
+		<h2>NewObject and DeleteObject</h2>
+		<p>They call <code>polymorphic_allocator::new_object</code> and <code>delete_object</code>.</p>
+		<ul>
+			<li><code>NewObject</code> returns <code>nullptr</code> if the allocator is not initialized. If the heap is full, it aborts.</li>
+			<li><code>DeleteObject</code> sets the pointer to <code>nullptr</code>. It accepts <code>nullptr</code> and <code>const T*</code>.</li>
+			<li><code>DeleteObject</code> needs the exact type of the created object. A base pointer frees the wrong address and size.</li>
+			<li>Polymorphic classes that <code>DeleteObject</code> deletes must be <code>final</code>. A <code>static_assert</code> checks this.</li>
+		</ul>
+		<p>For STL containers, use <code>std::pmr</code> containers on <code>GetMemoryResource()</code>.</p>
+	</div>
+</section>
+
+<section id="classes">
+	<div class="wrap">
+		<h2>Allocator classes</h2>
+		<ul>
+			<li><code>CpuHeapAllocator</code> is abstract. Its pure virtuals are <code>GetMemoryResource()</code>, <code>Reset()</code> and <code>Initialize()</code>.</li>
+			<li><code>Release()</code> is virtual. You can call it safely through the <code>GetAllocator()</code> base pointer.</li>
+			<li><code>Initialize()</code> is protected, and <code>CpuHeapAllocator</code> declares <code>friend class CpuHeap;</code>. Because of this, only the heap initializes its allocator. Subclasses keep their override private.</li>
+			<li>Two allocators over one heap give the same memory two times. Because of this, each heap has only one.</li>
+			<li>Constructors, destructors and <code>Release()</code> call the <code>Clear()</code> of their own class explicitly, for example <code>CpuHeapBumpAllocator::Clear()</code>. In constructors and destructors, virtual dispatch does not go to the child class.</li>
+		</ul>
+		<h3>The resource of each subclass</h3>
+		<p>Each subclass sets its <code>AllocatorType</code> tag and owns its concrete pmr resource as a member.</p>
+		<ul>
+			<li><code>CpuHeapBumpAllocator</code> owns a <code>std::pmr::monotonic_buffer_resource</code>. A std resource gets its buffer only at construction. Because of this, <code>Initialize</code>, <code>Reset</code> and <code>Release</code> make it again in place with <code>std::destroy_at</code> and <code>std::construct_at</code>. The MSVC <code>release()</code> does not move back to the start of the initial buffer.</li>
+			<li><code>CpuHeapFreeListAllocator</code> owns our <code>FreeListMemoryResource</code>, which has its own <code>Initialize</code>, <code>Reset</code> and <code>Release</code>. See <a href="chapter03MemoryResources.html">chapter 3</a>.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="add">
+	<div class="wrap">
+		<h2>Add an allocator</h2>
+		<ol class="seq">
+			<li>Add a value to <code>AllocatorType</code>, before <code>UNDEFINED</code>.</li>
+			<li>Add a <code>final</code> subclass of <code>CpuHeapAllocator</code> in <code>allocator/</code>. Use <code>GetNoGrowthMemoryResource()</code> as the upstream.</li>
+			<li>In its <code>Initialize</code>, call <code>BeginInitialize</code> first and set <code>m_isInitialized</code> last.</li>
+			<li>Include its header in <code>allocatorIncludes.h</code>.</li>
+			<li>Add a <code>case</code> to <code>CpuHeap::CreateAllocator</code>.</li>
+			<li>Register the files in <code>src/CMakeLists.txt</code> and <code>tests/CMakeLists.txt</code>, and add a test file.</li>
+		</ol>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>Use <code>MONOTONIC</code> for data that you free all at the same time. Use <code>FREE_LIST</code> for all other objects.</li>
+				<li>Give <code>DeleteObject</code> the exact type.</li>
+				<li>One heap is not safe for two threads.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Does <code>DeleteObject</code> do nothing on a <code>MONOTONIC</code> heap?</summary><p>No. It runs the destructor and sets the pointer to <code>nullptr</code>. Only the memory stays in use until <code>Reset()</code>.</p></details>
+			<details><summary>Why must a polymorphic class be <code>final</code>?</summary><p>Then a pointer to the class always points to that exact type, and <code>DeleteObject</code> frees the correct size.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter01CpuHeap.html"><small>Previous · Chapter 1</small>The CPU heap</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter03MemoryResources.html"><small>Next · Chapter 3</small>Memory resources</a></nav>
+<footer>Hairloss Engine · memory module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

@@ -1352,14 +1352,14 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 <section id="agents">
 	<div class="wrap">
 		<h2>AGENTS.md</h2>
-		<p>The planned code follows AGENTS.md. These additions keep the file correct after phase 3:</p>
+		<p>The planned code follows AGENTS.md. These additions keep the file and the module docs in <code>docs/architecture/</code> correct after phase 3:</p>
 		<ul>
-			<li><b>§1 tree:</b> add <code>sync/</code> (AdaptiveLock), <code>dataStruct/</code> (MpmcQueue) and <code>jobSystem/</code> with its <code>fiber/</code> and <code>workerThread/</code> sub-modules.</li>
-			<li><b>§6.4:</b> add <code>NewArray</code> and <code>DeleteArray</code> next to <code>NewObject</code> and <code>DeleteObject</code>. <code>DeleteArray</code> needs the same count as <code>NewArray</code>.</li>
+			<li><b>§1.1 table:</b> add <code>sync/</code> (AdaptiveLock), <code>dataStruct/</code> (MpmcQueue) and <code>jobSystem/</code> with its <code>fiber/</code> and <code>workerThread/</code> sub-modules. Create a module doc for each of the three modules.</li>
+			<li><b><a href="../memory/chapter02Allocators.html#objects">memory doc, chapter 2</a>:</b> add <code>NewArray</code> and <code>DeleteArray</code> next to <code>NewObject</code> and <code>DeleteObject</code>. <code>DeleteArray</code> needs the same count as <code>NewArray</code>.</li>
 			<li><b>§2.3:</b> add <code>jobSystem/**/platform/&lt;tag&gt;/*.cpp</code> as a place for OS calls. SDL3 has no fibers and no core lock.</li>
-			<li><b>§8:</b> add the job system to <code>SDL_AppInit</code> and <code>SDL_AppQuit</code>, and the frame job to <code>SDL_AppIterate</code>.</li>
+			<li><b><a href="../app/index.html#order">app doc</a>:</b> add the job system to <code>SDL_AppInit</code> and <code>SDL_AppQuit</code>, and the frame job to <code>SDL_AppIterate</code>.</li>
 			<li><b>§9:</b> add MSVC <code>/GT</code> for fiber-safe TLS.</li>
-			<li><b>New section, Jobs:</b> the job rules of chapter 13.</li>
+			<li><b>The job system module doc:</b> add the job rules of chapter 13.</li>
 		</ul>
 	</div>
 </section>

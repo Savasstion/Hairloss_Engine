@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The CPU heap · memory module</title>
+<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: The CPU heap. Create a heap, get its allocator and release it. What the win64 impl does.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">memory module</a><span>Chapter 1 of 4</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 4</div><h1>The CPU heap</h1><p class="lead">A <code>CpuHeap</code> is one block of memory and the allocator that supplies it. This chapter shows how to create, use and release a heap.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>create a heap with a desc</li><li>get its allocator and create an object</li><li>tell when <code>AllocateHeap</code> fails</li><li>add a platform impl</li></ul></div></div></div>
+<main>
+<section id="create">
+	<div class="wrap">
+		<h2>Create and use a heap</h2>
+		<div class="code"><header><span>Example: a heap with a free list</span><button type="button">Copy</button></header><pre><code>CpuHeap heap;
+
+CpuHeapCreationDesc heapDesc
+{
+	MB(4),
+	0,
+	AllocatorType::FREE_LIST
+};
+
+<span class="k">if</span> (!heap.AllocateHeap(heapDesc))
+	<span class="k">return</span> false;
+
+CpuHeapAllocator* pAllocator = heap.GetAllocator();
+
+Window* pWindow = pAllocator-&gt;NewObject&lt;Window&gt;(pAllocator);
+pAllocator-&gt;DeleteObject(pWindow);
+
+std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></pre></div>
+		<p><code>AllocateHeap</code> does two steps. First, it allocates the memory. Then it creates the allocator that <code>m_allocatorType</code> selects and initializes it over the memory.</p>
+		<h3>CpuHeapCreationDesc</h3>
+		<div class="tbl"><table>
+			<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_capacityInBytes</code></td><td>Size of the heap. It must be larger than 0.</td></tr>
+				<tr><td><code>m_alignmentInBytes</code></td><td>Base alignment. 0 = platform default</td></tr>
+				<tr><td><code>m_allocatorType</code></td><td>Allocator to create. Zero = <code>MONOTONIC</code></td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="states">
+	<div class="wrap">
+		<h2>States and failures</h2>
+		<div class="tbl"><table>
+			<thead><tr><th>Condition</th><th>Result</th></tr></thead>
+			<tbody>
+				<tr><td>Before <code>AllocateHeap</code></td><td><code>GetAllocator()</code> and <code>GetBasePointer()</code> return <code>nullptr</code>.</td></tr>
+				<tr><td><code>AllocateHeap</code> on an allocated heap</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
+				<tr><td><code>m_allocatorType</code> is <code>UNDEFINED</code></td><td><code>AllocateHeap</code> fails and gives the memory back. You can call it again.</td></tr>
+				<tr><td>After <code>Release()</code></td><td><code>GetAllocator()</code> returns <code>nullptr</code>. You cannot allocate the same <code>CpuHeap</code> object again.</td></tr>
+			</tbody>
+		</table></div>
+		<p><code>CpuHeap</code> allocates its <code>CpuHeapImpl</code> and its allocator with <code>new</code>, because the heap cannot allocate itself. This is an exception to the rule for engine objects.</p>
+	</div>
+</section>
+
+<section id="win64">
+	<div class="wrap">
+		<h2>The win64 impl</h2>
+		<ul>
+			<li><code>CpuHeapImpl</code> reserves and commits the full capacity at the same time with <code>VirtualAlloc</code> (<code>// TODO : Reserve large, commit on demand</code>).</li>
+			<li>The base always aligns to the allocation granularity (64 KB). <code>m_alignmentInBytes</code> is only a check.</li>
+			<li>Use an alignment of 0, or a power of two that is not larger than the granularity.</li>
+			<li><code>Release</code> gives the memory back with <code>VirtualFree</code>.</li>
+		</ul>
+		<h3>Add a platform</h3>
+		<p>Add <code>cpuHeap/platform/&lt;tag&gt;/&lt;tag&gt;CpuHeapImpl.h/.cpp</code> and an <code>#elif</code> in <code>cpuHeapIncludes.h</code>. See also <a href="../platformConfig/index.html#change">platformConfig</a>.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>One heap has one allocator, and only the heap creates it.</li>
+				<li>Always check the result of <code>AllocateHeap</code>.</li>
+				<li>A released heap stays released.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Which allocator does <code>CpuHeapCreationDesc{ KB(64) }</code> select?</summary><p><code>MONOTONIC</code>. The compiler sets the fields that you do not list to zero.</p></details>
+			<details><summary>Why does <code>CpuHeap</code> have no <code>NewObject</code>?</summary><p>The compiler can read <code>cpuHeap.h</code> before the allocator headers. Use <code>heap.GetAllocator()-&gt;NewObject&lt;T&gt;()</code>.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><span></span><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter02Allocators.html"><small>Next · Chapter 2</small>Allocators</a></nav>
+<footer>Hairloss Engine · memory module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

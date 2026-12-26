@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>logging module</title>
+<meta name="claude:search" content="Architecture doc of the logging module of a C++ game engine. Log functions that check their format string at compile time and print to the standard output. All engine files can use them.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="band sea">
+	<div class="wrap hero">
+		<div class="legend">
+			<div class="status">Module doc · src/logging/</div>
+			<h1>logging</h1>
+			<p class="lead">Log functions that check their format string at compile time and print to the standard output. All engine files can use them.</p>
+			<div class="figs">
+				<div><b>3</b><span>levels: log, warning, error</span></div>
+				<div><b>2</b><span>families: always, and debug only</span></div>
+				<div><b>0</b><span>format errors at runtime. The compiler finds them.</span></div>
+				<div><b>1</b><span>output: the standard output</span></div>
+			</div>
+		</div>
+		<figure class="map">
+			<svg viewBox="0 0 960 364" role="img" aria-label="Engine code calls the Log functions in all builds or the DebugLog functions in debug builds only. Both print a tag and a message to the standard output.">
+				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<rect class="box" x="20" y="150" width="220" height="90" rx="8"/><text class="t" x="34" y="176" font-weight="800">Engine code</text><text class="m" x="34" y="198">&quot;{}: ...&quot;</text><text class="m" x="34" y="219">__FUNCTION__</text>
+				<text class="h" x="330" y="28">All builds</text>
+				<rect class="box" x="330" y="44" width="280" height="112" rx="8"/><text class="t" x="344" y="70" font-weight="800">Log functions</text><text class="m" x="344" y="92">Log</text><text class="m" x="344" y="113">LogWarning</text><text class="m" x="344" y="134">LogError</text>
+				<text class="h" x="330" y="216">Debug builds only</text>
+				<rect class="box" x="330" y="232" width="280" height="112" rx="8"/><text class="t" x="344" y="258" font-weight="800">DebugLog functions</text><text class="m" x="344" y="280">DebugLog</text><text class="m" x="344" y="301">DebugLogWarning</text><text class="m" x="344" y="322">DebugLogError</text>
+				<rect class="box" x="710" y="150" width="230" height="90" rx="8"/><text class="t" x="724" y="176" font-weight="800">Standard output</text><text class="s" x="724" y="198">tag, then message</text>
+				<path class="ln" d="M240 180H285V100H326" marker-end="url(#ah)"/>
+				<path class="ln" d="M240 210H285V288H326" marker-end="url(#ah)"/>
+				<path class="ln" d="M610 100H660V180H706" marker-end="url(#ah)"/>
+				<path class="ln" d="M610 288H660V210H706" marker-end="url(#ah)"/>
+			</svg>
+			<figcaption>In release builds, the DebugLog functions print nothing.</figcaption>
+		</figure>
+	</div>
+</header>
+
+<main>
+<section id="files">
+	<div class="wrap">
+		<h2>Files</h2>
+		<div class="tree"><pre>src/logging/
+├── loggingIncludes.h   <i>module Includes header</i>
+├── logging.h           <i>log function templates</i>
+└── logging.cpp         <i>LogNotImplemented</i></pre></div>
+		<p>The <a href="../platformConfig/index.html#hub">platformConfig</a> hub includes this module. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a> §4.2 and §7.</p>
+	</div>
+</section>
+
+<section id="functions">
+	<div class="wrap">
+		<h2>Functions</h2>
+		<div class="tbl"><table>
+			<thead><tr><th>Always</th><th>Tag</th><th>Debug only (<code>BUILD_DEBUG</code>)</th><th>Tag</th></tr></thead>
+			<tbody>
+				<tr><td><code>Log</code></td><td><code>[LOG]</code></td><td><code>DebugLog</code></td><td><code>[DEBUG][LOG]</code></td></tr>
+				<tr><td><code>LogWarning</code></td><td><code>[WARNING]</code></td><td><code>DebugLogWarning</code></td><td><code>[DEBUG][WARNING]</code></td></tr>
+				<tr><td><code>LogError</code></td><td><code>[ERROR]</code></td><td><code>DebugLogError</code></td><td><code>[DEBUG][ERROR]</code></td></tr>
+			</tbody>
+		</table></div>
+		<p><code>LogNotImplemented(__FUNCTION__)</code> prints <code>[DEV] &lt;function&gt; is not implemented</code>. Use it in stub functions. It prints in all builds.</p>
+		<div class="code"><header><span>Example: log a failure</span><button type="button">Copy</button></header><pre><code>DebugLogError(
+	"{}: SDL_CreateWindow failed: {}",
+	__FUNCTION__,
+	SDL_GetError()
+);</code></pre></div>
+	</div>
+</section>
+
+<section id="design">
+	<div class="wrap">
+		<h2>Design</h2>
+		<ul>
+			<li>Each function gets a <code>std::format_string</code>. The compiler finds format errors.</li>
+			<li>Each function prints the tag with <code>std::print</code>, then the message with <code>std::println</code>.</li>
+			<li>In release builds, the bodies of the DebugLog functions are empty. The caller still evaluates the arguments. Do not put necessary work in the arguments.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="limits">
+	<div class="wrap">
+		<h2>Limits</h2>
+		<ul>
+			<li>The output goes only to the standard output. There is no log file and no runtime level filter.</li>
+			<li>One log call prints two times. If two threads log at the same time, their text can mix.</li>
+			<li>The hub reads <code>logging.h</code> before the OS and framework headers. Do not use OS or framework types in it.</li>
+			<li>Templates in headers that come before <code>logging.h</code> cannot log directly. See <a href="../platformConfig/index.html#hub">platformConfig</a>.</li>
+		</ul>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>The first placeholder is always the caller, with <code>__FUNCTION__</code>.</li>
+				<li>Use the DebugLog family for data that only a developer needs.</li>
+				<li>The arguments of a DebugLog call run in all builds.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why is it wrong to call <code>DebugLog("{}", CreateItem())</code>?</summary><p>The call to <code>CreateItem</code> also runs in release builds, but the code looks like debug code.</p></details>
+			<details><summary>Can two threads log at the same time?</summary><p>Yes, but the tag and the message are two prints. The text of the two threads can mix.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<footer>Hairloss Engine · logging module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

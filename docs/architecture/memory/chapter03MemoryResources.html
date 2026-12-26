@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory resources · memory module</title>
+<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: Memory resources. The best-fit free list, its block layout and the resource that never grows.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">memory module</a><span>Chapter 3 of 4</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 3 of 4</div><h1>Memory resources</h1><p class="lead">A memory resource is the pmr object that finds the bytes. This chapter explains the two resources that the engine owns.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what is in a free block and in an allocated block</li><li>tell how a block splits and merges</li><li>tell what occurs if a heap is full</li></ul></div></div></div>
+<main>
+<section id="freelist">
+	<div class="wrap">
+		<h2>FreeListMemoryResource</h2>
+		<p>This resource is a best-fit free list over a buffer that it does not own.</p>
+		<figure class="fig">
+			<svg viewBox="0 0 860 262" role="img" aria-label="A free block starts with a FreeListNode. An allocated block holds padding, a FreeListAllocationHeader and the data. The returned pointer points to the data.">
+				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<text class="h" x="20" y="26">Free block</text>
+				<rect x="20" y="38" width="200" height="44" rx="4" class="sea2" stroke="currentColor" stroke-width="1.2"/><text class="m" x="120" y="65" text-anchor="middle">FreeListNode</text><rect x="220" y="38" width="620" height="44" rx="4" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.2"/><text class="m" x="530" y="65" text-anchor="middle">free bytes</text>
+				<text class="h" x="20" y="126">Allocated block</text>
+				<rect x="20" y="138" width="110" height="44" rx="4" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.2"/><text class="m" x="75" y="165" text-anchor="middle">padding</text><rect x="130" y="138" width="240" height="44" rx="4" class="sea2" stroke="currentColor" stroke-width="1.2"/><text class="m" x="250" y="165" text-anchor="middle">FreeListAllocationHeader</text><rect x="370" y="138" width="350" height="44" rx="4" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.2"/><text class="m" x="545" y="165" text-anchor="middle">data</text><rect x="720" y="138" width="120" height="44" rx="4" style="fill:var(--panel)" stroke="currentColor" stroke-width="1.2"/><text class="m" x="780" y="165" text-anchor="middle">extra bytes</text>
+				<path class="rt" d="M370 226V186" marker-end="url(#ahr)"/>
+				<text class="s" x="380" y="222">returned pointer</text>
+				<path class="ln" d="M20 200V212H366V200"/>
+				<text class="m" x="193" y="232" text-anchor="middle">m_paddingInBytes</text>
+			</svg>
+			<figcaption>The node and the header each use 16 bytes. The header is always immediately before the returned pointer.</figcaption>
+		</figure>
+		<ul>
+			<li><code>FreeListNode</code> is at the start of each free block. It holds the next free block and the block size.</li>
+			<li><code>FreeListAllocationHeader</code> holds the block size and <code>m_paddingInBytes</code>. This is the distance from the block start to the returned pointer, and it includes the header.</li>
+		</ul>
+		<h3>Allocate</h3>
+		<ol class="seq">
+			<li>Go through the free list and find the smallest block that holds the header, the alignment and the data.</li>
+			<li>If the part that is left can hold a <code>FreeListNode</code>, make it a new free block. If not, the allocation gets the full block.</li>
+			<li>Write the header and return the pointer after it.</li>
+		</ol>
+		<h3>Free</h3>
+		<ol class="seq">
+			<li>Read the header to find the block again. The function ignores the size and the alignment from the caller.</li>
+			<li>Put the block in the list, in address order.</li>
+			<li>Merge the block with the free blocks next to it.</li>
+		</ol>
+		<h3>Checks and debug</h3>
+		<ul>
+			<li>A free logs and ignores pointers from other resources, corrupt headers and blocks that are already free. These checks are not complete.</li>
+			<li><code>GetFreeBytes()</code> and <code>GetFreeBlockCount()</code> go through the full list. Use them for tests and debug.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="nogrowth">
+	<div class="wrap">
+		<h2>NoGrowthMemoryResource</h2>
+		<p>This resource is the upstream of all heap resources. <code>GetNoGrowthMemoryResource()</code> returns the shared instance.</p>
+		<p>A heap resource uses its upstream only if the heap cannot supply the request. Then <code>NoGrowthMemoryResource</code> logs and aborts. It does not grow onto the CRT heap, and it does not throw.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>Best fit finds the smallest free block that is large enough.</li>
+				<li>The list is in address order, so a free can merge the blocks next to it.</li>
+				<li>A full heap stops the program. Select a sufficient capacity.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>With no allocations, what does a free block count of 1 mean?</summary><p>All blocks merged again. The heap has no fragmentation.</p></details>
+			<details><summary>Why does a full heap abort?</summary><p>The engine does not use exceptions, and an engine object must not go onto the CRT heap.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter02Allocators.html"><small>Previous · Chapter 2</small>Allocators</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter04Lifetimes.html"><small>Next · Chapter 4</small>Lifetimes and teardown</a></nav>
+<footer>Hairloss Engine · memory module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

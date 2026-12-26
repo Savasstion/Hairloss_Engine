@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lifetimes and teardown · memory module</title>
+<meta name="claude:search" content="Chapter of the architecture doc of the memory module of a C++ game engine: Lifetimes and teardown. When to call DeleteObject, when Reset is safe and what makes a dangling pointer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">memory module</a><span>Chapter 4 of 4</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 4</div><h1>Lifetimes and teardown</h1><p class="lead">A heap does not know which objects are alive in it. This chapter gives the rules that prevent leaks and dangling pointers.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>release objects and heaps in the correct order</li><li>tell when <code>Reset()</code> with live objects is safe</li><li>find pointers that become dangling pointers</li></ul></div></div></div>
+<main>
+<section id="order">
+	<div class="wrap">
+		<h2>Delete objects before the heap</h2>
+		<p>**Use <code>DeleteObject</code> on engine objects before <code>CpuHeap::Release()</code>.**</p>
+		<ul>
+			<li><code>CpuHeap::Release()</code> deletes its allocator before it frees the memory. This order is automatic.</li>
+			<li>If you release the allocator early, <code>DeleteObject</code> still runs the destructor. It frees nothing and returns <code>false</code>.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="dangling">
+	<div class="wrap">
+		<h2>Dangling pointers</h2>
+		<p><b>Nothing removes dangling pointers. Be careful with object lifetimes.</b></p>
+		<ul>
+			<li>After <code>CpuHeap::Release()</code>, all pointers into the heap are dangling pointers.</li>
+			<li>All <code>CpuHeapAllocator*</code> copies from <code>GetAllocator()</code>, for example <code>Window::m_pAllocator</code>, are also dangling pointers.</li>
+			<li>Nothing checks these pointers or sets them to <code>nullptr</code>.</li>
+			<li>Before you use a stored pointer, make sure that its heap and its allocator are still alive.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="live">
+	<div class="wrap">
+		<h2>Reset or release with live objects</h2>
+		<p><code>Reset()</code> and <code>CpuHeap::Release()</code> make all allocations invalid at the same time. The destructors do not run. This also applies to pmr containers on <code>GetMemoryResource()</code>.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>The live object owns</th><th>Is it safe?</th><th>What to do</th></tr></thead>
+			<tbody>
+				<tr><td>Only memory from the same heap</td><td><span class="ok">Yes</span></td><td>All of it goes at the same time.</td></tr>
+				<tr><td>An <code>SDL_Window</code> or a different framework object</td><td><span class="no">No</span></td><td>Use <code>DeleteObject</code> first. If not, the resource leaks.</td></tr>
+				<tr><td>Memory from a different heap</td><td><span class="no">No</span></td><td>Use <code>DeleteObject</code> first. If not, the memory leaks.</td></tr>
+			</tbody>
+		</table></div>
+		<p>After this, do not use the invalid objects or their pointers.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li><code>Reset()</code> and <code>Release()</code> do not run destructors.</li>
+				<li>An object that owns something outside its heap always needs <code>DeleteObject</code>.</li>
+				<li>A copy of an allocator pointer does not keep the allocator alive.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Can you call <code>Reset()</code> on a frame heap that holds a <code>std::pmr::vector&lt;u32&gt;</code>?</summary><p>Yes, if you do not use the vector after that. All its memory is in the heap.</p></details>
+			<details><summary>Why must you delete a <code>Window</code> before you call <code>Reset()</code>?</summary><p>The window owns an <code>SDL_Window</code> outside the heap. Its destructor must run to destroy it.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03MemoryResources.html"><small>Previous · Chapter 3</small>Memory resources</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><span></span></nav>
+<footer>Hairloss Engine · memory module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

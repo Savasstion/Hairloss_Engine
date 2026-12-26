@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>memory module</title>
+<meta name="claude:search" content="Architecture doc of the memory module of a C++ game engine. CPU heaps and their allocators. All engine objects get their memory from this module.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="band sea">
+	<div class="wrap hero">
+		<div class="legend">
+			<div class="status">Module doc · 4 chapters · src/memory/</div>
+			<h1>memory</h1>
+			<p class="lead">CPU heaps and their allocators. All engine objects get their memory from this module.</p>
+			<div class="figs">
+				<div><b>1</b><span>allocator for each heap</span></div>
+				<div><b>2</b><span>allocator types: <code>MONOTONIC</code> and <code>FREE_LIST</code></span></div>
+				<div><b>16</b><span>bytes of header for each <code>FREE_LIST</code> allocation</span></div>
+				<div><b>0</b><span>growth. A full heap logs and aborts.</span></div>
+			</div>
+		</div>
+		<figure class="map">
+			<svg viewBox="0 0 960 470" role="img" aria-label="CpuHeap owns the platform impl with the memory and one allocator. The bump allocator uses a monotonic buffer resource. The free list allocator uses FreeListMemoryResource. If the heap is full, both use NoGrowthMemoryResource, which aborts.">
+				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<text class="h" x="20" y="28">Heap</text>
+				<text class="h" x="330" y="28">Allocator</text>
+				<text class="h" x="650" y="28">pmr resource</text>
+				<rect class="box" x="20" y="44" width="210" height="90" rx="8"/><text class="t" x="34" y="70" font-weight="800">CpuHeap</text><text class="s" x="34" y="92">owns its impl</text><text class="s" x="34" y="113">and one allocator</text>
+				<rect class="box" x="20" y="210" width="210" height="90" rx="8"/><text class="t" x="34" y="236" font-weight="800">CpuHeapImpl</text><text class="s" x="34" y="258">the memory block</text><text class="s" x="34" y="279">(VirtualAlloc)</text>
+				<rect class="box" x="330" y="44" width="250" height="68" rx="8"/><text class="t" x="344" y="70" font-weight="800">CpuHeapAllocator</text><text class="s" x="344" y="92">abstract</text>
+				<rect class="box" x="330" y="160" width="250" height="68" rx="8"/><text class="t" x="344" y="186" font-weight="800">CpuHeapBumpAllocator</text><text class="m" x="344" y="208">MONOTONIC</text>
+				<rect class="box" x="330" y="260" width="250" height="68" rx="8"/><text class="t" x="344" y="286" font-weight="800">CpuHeapFreeListAllocator</text><text class="m" x="344" y="308">FREE_LIST</text>
+				<rect class="box" x="650" y="160" width="290" height="68" rx="8"/><text class="t" x="664" y="186" font-weight="800">monotonic_buffer_resource</text><text class="m" x="664" y="208">std::pmr</text>
+				<rect class="box" x="650" y="260" width="290" height="68" rx="8"/><text class="t" x="664" y="286" font-weight="800">FreeListMemoryResource</text><text class="s" x="664" y="308">best fit</text>
+				<rect class="box" x="650" y="384" width="290" height="68" rx="8"/><text class="t" x="664" y="410" font-weight="800">NoGrowthMemoryResource</text><text class="s" x="664" y="432">logs and aborts</text>
+				<path class="ln" d="M230 78H326" marker-end="url(#ah)"/>
+				<path class="ln" d="M125 134V206" marker-end="url(#ah)"/>
+				<path class="ln" d="M580 194H646" marker-end="url(#ah)"/>
+				<path class="ln" d="M580 294H646" marker-end="url(#ah)"/>
+				<path class="ln dash" d="M455 112V156" marker-end="url(#ah)"/>
+				<path class="ln dash" d="M345 112V130H306V294H326" marker-end="url(#ah)"/>
+				<text class="s" x="465" y="140">subclasses</text>
+				<path class="rt" d="M770 328V380" marker-end="url(#ahr)"/>
+				<path class="rt" d="M940 194H952V418H944" marker-end="url(#ahr)"/>
+				<text class="s" x="760" y="360" text-anchor="end">the heap is full</text>
+			</svg>
+			<figcaption>The allocator supplies the memory of the heap through <code>std::pmr</code>. The magenta route occurs only if the heap is full.</figcaption>
+		</figure>
+	</div>
+</header>
+
+<main>
+<section id="read">
+	<div class="wrap">
+		<h2>Chapters</h2>
+		<p>Before you use the module, read chapters 1, 2 and 4. Before you change the free list, read chapter 3.</p>
+		<div class="toc">
+			<a href="chapter01CpuHeap.html"><b class="n">1</b><span>The CPU heap</span><small>Create a heap, get its allocator and release it. What the win64 impl does.</small></a>
+			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, NewObject and DeleteObject, and how to add an allocator.</small></a>
+			<a href="chapter03MemoryResources.html"><b class="n">3</b><span>Memory resources</span><small>The best-fit free list, its block layout and the resource that never grows.</small></a>
+			<a href="chapter04Lifetimes.html"><b class="n">4</b><span>Lifetimes and teardown</span><small>When to call DeleteObject, when Reset is safe and what makes a dangling pointer.</small></a>
+		</div>
+	</div>
+</section>
+
+<section id="files">
+	<div class="wrap">
+		<h2>Files</h2>
+		<div class="tree"><pre>src/memory/
+├── memoryIncludes.h                      <i>module Includes header, includes the sub-modules</i>
+├── memoryTypes.h                         <i>AllocatorType and forward declarations</i>
+├── memoryUtils.h                         <i>KB, MB, GB, AlignUp, IsPowerOfTwo</i>
+├── cpuHeap/                              <i>chapter 1</i>
+│   ├── cpuHeapIncludes.h / cpuHeapTypes.h
+│   ├── cpuHeap.h / .cpp
+│   └── platform/win64/win64CpuHeapImpl.h / .cpp
+└── allocator/                            <i>chapter 2</i>
+    ├── allocatorIncludes.h
+    ├── cpuHeapAllocator.h / .cpp         <i>abstract base</i>
+    ├── cpuHeapBumpAllocator.h / .cpp
+    ├── cpuHeapFreeListAllocator.h / .cpp
+    └── memoryResource/                   <i>chapter 3</i>
+        ├── memoryResourceIncludes.h / memoryResourceTypes.h
+        ├── freeListMemoryResource.h / .cpp
+        └── noGrowthMemoryResource.h / .cpp
+tests/
+├── cpuHeapTest.cpp
+├── cpuHeapBumpAllocatorTest.cpp
+└── cpuHeapFreeListAllocatorTest.cpp</pre></div>
+		<p>The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a> §6.4 and §6.5.</p>
+	</div>
+</section>
+
+<section id="includes">
+	<div class="wrap">
+		<h2>Include order</h2>
+		<ul>
+			<li>The <a href="../platformConfig/index.html#hub">platformConfig</a> hub reads this module before the OS and framework headers. Do not use OS types in the headers. OS calls go in <code>platform/&lt;tag&gt;/*.cpp</code>.</li>
+			<li><code>memoryTypes.h</code> forward-declares <code>CpuHeap</code>, <code>CpuHeapAllocator</code> and <code>FreeListNode</code>, because the compiler can read their users first.</li>
+			<li><code>CpuHeapFreeListAllocator</code> holds a <code>FreeListMemoryResource</code> by value. Because of this, <code>allocatorIncludes.h</code> includes <code>memoryResource/freeListMemoryResource.h</code> immediately before <code>cpuHeapFreeListAllocator.h</code>.</li>
+			<li><code>CpuHeap</code> has no <code>NewObject</code> template, because the compiler can read <code>cpuHeap.h</code> before the allocator headers.</li>
+			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="helpers">
+	<div class="wrap">
+		<h2>Size helpers</h2>
+		<ul>
+			<li><code>KB()</code>, <code>MB()</code> and <code>GB()</code> return <code>u64</code>. They bit-shift integers. They multiply floats, then truncate them.</li>
+			<li>Do not give negative values. The result is UB for floats and a wrap-around for integers.</li>
+			<li><code>AlignUp(value, alignment)</code> needs an unsigned type and a power-of-two alignment.</li>
+			<li><code>IsPowerOfTwo(value)</code> needs an unsigned type. It returns <code>false</code> for 0.</li>
+		</ul>
+	</div>
+</section>
+</main>
+<footer>Hairloss Engine · memory module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

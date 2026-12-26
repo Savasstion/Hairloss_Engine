@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>window module</title>
+<meta name="claude:search" content="Architecture doc of the window module of a C++ game engine. A platform-agnostic application window. It is also the reference example of the abstraction and impl pattern.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="band sea">
+	<div class="wrap hero">
+		<div class="legend">
+			<div class="status">Module doc · src/window/</div>
+			<h1>window</h1>
+			<p class="lead">A platform-agnostic application window. It is also the reference example of the abstraction and impl pattern.</p>
+			<div class="figs">
+				<div><b>2</b><span>classes: <code>Window</code> and <code>WindowImpl</code></span></div>
+				<div><b>1</b><span>platform impl: <code>win64</code> with SDL3</span></div>
+				<div><b>1920</b><span>default width, in pixels</span></div>
+				<div><b>1080</b><span>default height, in pixels</span></div>
+			</div>
+		</div>
+		<figure class="map">
+			<svg viewBox="0 0 960 370" role="img" aria-label="The caller uses the Window class. Window owns a WindowImpl, which holds the SDL window. Window keeps a pointer to an allocator that it does not own.">
+				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<text class="h" x="20" y="28">Caller</text>
+				<text class="h" x="330" y="28">Abstraction</text>
+				<text class="h" x="650" y="28">win64 impl</text>
+				<rect class="box" x="20" y="44" width="210" height="90" rx="8"/><text class="t" x="34" y="70" font-weight="800">app, tests</text><text class="s" x="34" y="92">WindowCreationDesc</text>
+				<rect class="box" x="330" y="44" width="230" height="112" rx="8"/><text class="t" x="344" y="70" font-weight="800">Window</text><text class="m" x="344" y="92">CreateAppWindow</text><text class="m" x="344" y="113">GetNativeWindowHandle</text>
+				<rect class="box" x="650" y="44" width="290" height="112" rx="8"/><text class="t" x="664" y="70" font-weight="800">WindowImpl</text><text class="s" x="664" y="92">same methods</text><text class="s" x="664" y="113">m_width, m_height, m_flags</text>
+				<rect class="box" x="330" y="260" width="230" height="90" rx="8"/><text class="t" x="344" y="286" font-weight="800">CpuHeapAllocator</text><text class="s" x="344" y="308">not owned</text>
+				<rect class="box" x="650" y="260" width="290" height="90" rx="8"/><text class="t" x="664" y="286" font-weight="800">SDL_Window</text><text class="s" x="664" y="308">SDL owns the memory</text>
+				<path class="ln" d="M230 90H326" marker-end="url(#ah)"/>
+				<path class="ln" d="M560 100H646" marker-end="url(#ah)"/>
+				<text class="s" x="603" y="88" text-anchor="middle">owns</text>
+				<path class="ln dash" d="M445 156V256" marker-end="url(#ah)"/>
+				<text class="m" x="455" y="212">m_pAllocator</text>
+				<path class="ln" d="M795 156V256" marker-end="url(#ah)"/>
+				<text class="m" x="805" y="212">m_pWindow</text>
+			</svg>
+			<figcaption>The caller uses only <code>Window</code>. The dashed line is a pointer that <code>Window</code> does not own.</figcaption>
+		</figure>
+	</div>
+</header>
+
+<main>
+<section id="files">
+	<div class="wrap">
+		<h2>Files</h2>
+		<div class="tree"><pre>src/window/
+├── windowIncludes.h                    <i>module Includes header, selects the platform impl</i>
+├── windowDefines.h                     <i>default title, size and SDL flags</i>
+├── windowTypes.h                       <i>WindowCreationDesc</i>
+├── window.h / .cpp                     <i>Window, the abstraction</i>
+└── platform/win64/
+    └── win64WindowImpl.h / .cpp        <i>WindowImpl, the SDL3 impl</i>
+tests/windowTest.cpp</pre></div>
+		<p>The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a> §2.2.</p>
+	</div>
+</section>
+
+<section id="design">
+	<div class="wrap">
+		<h2>Design</h2>
+		<ul>
+			<li>The <code>Window</code> constructor allocates the <code>WindowImpl</code>. It does not create the OS window.</li>
+			<li><code>CreateAppWindow</code> creates the OS window from a <code>WindowCreationDesc</code>.</li>
+			<li><code>GetNativeWindowHandle</code> returns the framework window as <code>void*</code>. With SDL3, this is an <code>SDL_Window*</code>. If there is no window, it returns <code>nullptr</code>.</li>
+		</ul>
+		<h3>WindowCreationDesc</h3>
+		<div class="tbl"><table>
+			<thead><tr><th>Field</th><th>Default constant</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_width</code>, <code>m_height</code></td><td><code>defaultWindowWidth</code> (1920), <code>defaultWindowHeight</code> (1080)</td></tr>
+				<tr><td><code>m_pTitle</code></td><td><code>pDefaultWindowTitle</code> (<code>"Hairloss Engine"</code>)</td></tr>
+				<tr><td><code>m_flags</code> (only with <code>FW_SDL3</code>)</td><td><code>defaultWindowFlags</code> (<code>SDL_WINDOW_RESIZABLE</code>)</td></tr>
+			</tbody>
+		</table></div>
+		<p>The defaults are constants. A desc does not get them automatically.</p>
+		<h3>Failures</h3>
+		<div class="tbl"><table>
+			<thead><tr><th>Condition</th><th>Result</th></tr></thead>
+			<tbody>
+				<tr><td>The constructor gets no allocator</td><td>It logs. The impl stays <code>nullptr</code>, and later calls fail safely.</td></tr>
+				<tr><td><code>CreateAppWindow</code> without an impl</td><td>It logs and returns <code>false</code>.</td></tr>
+				<tr><td><code>CreateAppWindow</code> when a window exists</td><td>It logs, returns <code>false</code> and keeps the first window.</td></tr>
+				<tr><td><code>SDL_CreateWindow</code> fails</td><td>It logs the SDL error and returns <code>false</code>.</td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="usage">
+	<div class="wrap">
+		<h2>Usage</h2>
+		<div class="code"><header><span>Example: create and delete a window</span><button type="button">Copy</button></header><pre><code>Window* pWindow = pAllocator-&gt;NewObject&lt;Window&gt;(pAllocator);
+
+WindowCreationDesc windowDesc
+{
+	defaultWindowWidth, defaultWindowHeight,
+	pDefaultWindowTitle,
+	defaultWindowFlags
+};
+
+<span class="k">if</span> (!pWindow-&gt;CreateAppWindow(windowDesc))
+	<span class="k">return</span> false;
+
+SDL_Window* pSdlWindow = <span class="k">static_cast</span>&lt;SDL_Window*&gt;(pWindow-&gt;GetNativeWindowHandle());
+
+pAllocator-&gt;DeleteObject(pWindow);</code></pre></div>
+		<h3>Lifetime</h3>
+		<ul>
+			<li>Initialize the SDL video subsystem before you call <code>CreateAppWindow</code>. The window does not do this.</li>
+			<li>The allocator must stay alive longer than the window.</li>
+			<li>Delete the window before you reset or release its heap. If not, the <code>SDL_Window</code> leaks. See <a href="../memory/chapter04Lifetimes.html">memory, chapter 4</a>.</li>
+			<li>Destroy the objects that use the native handle, for example the <code>SDL_Renderer</code>, before the window.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="limits">
+	<div class="wrap">
+		<h2>Limits</h2>
+		<ul>
+			<li><code>WindowImpl::m_width</code> and <code>m_height</code> keep the size from the desc. They do not change when the user changes the window size.</li>
+			<li><code>Window</code> has no methods for the size, the title or the events. The <a href="../app/index.html#entry">app</a> entry point gets the SDL events.</li>
+		</ul>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li><code>NewObject&lt;Window&gt;</code> and <code>CreateAppWindow</code> are two different steps.</li>
+				<li>The caller never uses <code>WindowImpl</code> directly.</li>
+				<li>Delete the window before its heap.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does <code>GetNativeWindowHandle</code> return <code>void*</code>?</summary><p>The abstraction has no framework types. The caller casts the pointer back inside its own framework guard.</p></details>
+			<details><summary>What occurs if you release the heap before the window?</summary><p>The destructor of the window does not run, and the <code>SDL_Window</code> leaks.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<footer>Hairloss Engine · window module · written in ASD-STE100 Simplified Technical English. The general rules are in <a href="../../../AGENTS.md">AGENTS.md</a>.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>
