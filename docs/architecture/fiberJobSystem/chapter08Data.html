@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The data of the job system · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: The data of the job system. Counters, wait list entries, worker states and the class members. Where the memory comes from.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 8 of 16 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 8 of 16</div><h1>The data of the job system</h1><p class="lead">Before the functions, learn the data. This chapter shows the constants, the plain structs, the counter and the members of JobSystem. It also shows how a wait list links fibers through one array, and where all memory comes from.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>name each member of JobSystem and its use</li><li>follow a wait list through m_pFiberWaiters</li><li>tell why the job system uses indices and not pointers</li><li>tell what Initialize allocates, and from where</li></ul></div></div></div>
+<main>
+<section id="defines">
+	<div class="wrap">
+		<h2>Constants</h2>
+		<p>All sizes are fixed at <code>Initialize</code>. A zero value in the desc uses these defaults.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystemDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Fiber pool</span>
+<span class="k">constexpr</span> u32 defaultFiberCount = 128;
+<span class="k">constexpr</span> u64 defaultFiberStackSizeInBytes = KB(128);
+
+<span class="c">// Queues and counters</span>
+<span class="k">constexpr</span> u32 defaultJobQueueCapacity = 4096;
+<span class="k">constexpr</span> u32 defaultJobCounterCount = 1024;
+
+<span class="c">// Idle workers</span>
+<span class="k">constexpr</span> u32 workerIdleSpinCount = 1024;		<span class="c">// CpuPause loops before sleep</span>
+
+<span class="c">// Fiber pool deadlock</span>
+<span class="k">constexpr</span> u32 fiberDeadlockConfirmCount = 4096;	<span class="c">// checks in a row before abort</span>
+
+<span class="c">// Job system heap</span>
+<span class="k">constexpr</span> u64 defaultJobSystemHeapCapacityInBytes = MB(1);
+
+<span class="c">// Invalid indices</span>
+<span class="k">constexpr</span> u32 invalidWorkerIndex = 0xFFFFFFFF;
+<span class="k">constexpr</span> u32 invalidFiberIndex = 0xFFFFFFFF;</code></pre></div>
+		<p>The two invalid indices mark "no worker" and "no fiber". For example, the TLS worker index is <code>invalidWorkerIndex</code> on the main thread. The last fiber of a wait list has <code>invalidFiberIndex</code> as its next fiber.</p>
+	</div>
+</section>
+
+<section id="types">
+	<div class="wrap">
+		<h2>Plain structs</h2>
+		<div class="tbl"><table>
+			<thead><tr><th>Type</th><th>Holds</th><th>Lives in</th></tr></thead>
+			<tbody>
+				<tr><td><code>JobDecl</code></td><td>Entry point, parameter, debug name</td><td>The stack of the caller. <code>RunJobs</code> copies it.</td></tr>
+				<tr><td><code>JobQueueEntry</code></td><td>A <code>JobDecl</code> and its counter</td><td>The job queue</td></tr>
+				<tr><td><code>JobWaiter</code></td><td>Target value and next fiber on the same wait list</td><td><code>m_pFiberWaiters</code>, one for each fiber</td></tr>
+				<tr><td><code>WorkerState</code></td><td>Thread, thread fiber, core, current fiber, switch action</td><td><code>m_pWorkerStates</code>, one for each worker</td></tr>
+				<tr><td><code>FiberSwitchAction</code></td><td><code>NONE</code>, <code>FREE_FIBER</code>, <code>UNLOCK_COUNTER</code>, <code>UNLOCK_JOB_MUTEX</code> (chapter 15)</td><td><code>WorkerState</code></td></tr>
+			</tbody>
+		</table></div>
+		<p>Only the fiber that runs on a worker reads or writes its <code>WorkerState</code>. So it needs no lock. But a fiber can move to a different worker during a wait. After each switch, the code must get the state again (chapter 10).</p>
+		<div class="code"><header><span>src/jobSystem/jobSystemTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Work that the next fiber does on a worker, immediately after a switch</span>
+<span class="c">// FREE_FIBER: the old fiber goes back to the free fiber queue</span>
+<span class="c">// UNLOCK_COUNTER: the old fiber is on the wait list of a counter. The next fiber unlocks that counter.</span>
+<span class="c">// UNLOCK_JOB_MUTEX: the old fiber is on the wait list of a job mutex. The next fiber unlocks the wait list lock of that mutex.</span>
+<span class="k">enum</span> <span class="k">class</span> FiberSwitchAction
+{
+	NONE,
+	FREE_FIBER,
+	UNLOCK_COUNTER,
+	UNLOCK_JOB_MUTEX,
+	UNDEFINED
+};
+
+<span class="c">// Forward declarations</span>
+<span class="k">class</span> JobSystem;
+<span class="k">class</span> JobCounter;
+<span class="k">class</span> JobMutex;
+<span class="k">class</span> Fiber;
+<span class="k">class</span> WorkerThread;
+
+<span class="c">// Job function</span>
+<span class="c">// Example use: void AnimateObjectJob(JobSystem* pJobSystem, void* pParam);</span>
+<span class="k">using</span> JobEntryPoint = <span class="k">void</span>(*)(JobSystem* pJobSystem, <span class="k">void</span>* pParam);
+
+<span class="c">// One job. Make it on the stack. RunJobs copies it.</span>
+<span class="c">// m_pDebugName: static string or nullptr</span>
+<span class="k">struct</span> JobDecl
+{
+	JobEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	<span class="k">const</span> char* m_pDebugName;
+};
+
+<span class="c">// JobSystem creation parameters</span>
+<span class="c">// m_workerThreadCount: 0 = one worker for each available logical core</span>
+<span class="c">// Other zero counts and sizes: the defaults in jobSystemDefines.h</span>
+<span class="k">struct</span> JobSystemCreationDesc
+{
+	u32 m_workerThreadCount;
+	u32 m_fiberCount;
+	u64 m_fiberStackSizeInBytes;
+	u32 m_jobQueueCapacity;
+	u32 m_jobCounterCount;
+};
+
+<span class="c">// Job in the job queue</span>
+<span class="k">struct</span> JobQueueEntry
+{
+	JobDecl m_decl;
+	JobCounter* m_pCounter;
+};
+
+<span class="c">// Wait list entry of one fiber. A fiber waits for one counter or one job mutex at a time, so one entry for each fiber is enough.</span>
+<span class="c">// m_targetValue: not used on the wait list of a job mutex</span>
+<span class="c">// m_nextFiberIndex: invalidFiberIndex at the end of the list</span>
+<span class="k">struct</span> JobWaiter
+{
+	u32 m_targetValue;
+	u32 m_nextFiberIndex;	<span class="c">// next fiber on the same wait list</span>
+};
+
+<span class="c">// State of one worker thread</span>
+<span class="c">// Only the fiber that runs on this worker reads or writes it.</span>
+<span class="c">// m_pThreadFiber: the converted OS thread. It runs only at start and at stop.</span>
+<span class="c">// m_switchAction, m_switchFiberIndex, m_pSwitchCounter, m_pSwitchJobMutex: set before a switch, done by the next fiber</span>
+<span class="k">struct</span> WorkerState
+{
+	JobSystem* m_pJobSystem;
+	WorkerThread* m_pThread;
+	Fiber* m_pThreadFiber;
+	u32 m_workerIndex;
+	u32 m_coreIndex;
+	u32 m_currentFiberIndex;
+	FiberSwitchAction m_switchAction;
+	u32 m_switchFiberIndex;
+	JobCounter* m_pSwitchCounter;
+	JobMutex* m_pSwitchJobMutex;
+};</code></pre></div>
+	</div>
+</section>
+
+<section id="counter">
+	<div class="wrap">
+		<h2>JobCounter</h2>
+		<p>A counter has five members:</p>
+		<ul>
+			<li><code>m_value</code>: the jobs of one <code>RunJobs</code> call that did not end yet. Atomic, so that any thread can read it.</li>
+			<li><code>m_externalWaiterCount</code>: threads outside the job system that block on this counter. <code>FinishJob</code> calls the OS to wake them only if this is not 0.</li>
+			<li><code>m_lock</code>: protects the wait list and the decrement.</li>
+			<li><code>m_firstWaiterFiberIndex</code>: the first fiber on the wait list, or <code>invalidFiberIndex</code>.</li>
+			<li><code>m_poolIndex</code>: the slot of this counter in the pool. <code>Clear</code> keeps it.</li>
+		</ul>
+		<div class="code"><header><span>src/jobSystem/jobCounter.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Atomic job counter from the JobSystem pool. RunJobs sets it to the job count. Each finished job decrements it.</span>
+<span class="c">// m_lock: protects the wait list. A fiber that waits keeps it locked during its switch. The next fiber unlocks it.</span>
+<span class="c">// m_firstWaiterFiberIndex: the wait list is linked through JobSystem::m_pFiberWaiters. invalidFiberIndex if no fiber waits.</span>
+<span class="c">// m_externalWaiterCount: threads outside the job system that block in WaitForCounter</span>
+<span class="c">// m_poolIndex: slot in the pool, for FreeCounter</span>
+<span class="c">// Only JobSystem changes the members. Other code only calls GetValue().</span>
+<span class="k">class</span> JobCounter
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_value;
+	std::atomic&lt;u32&gt; m_externalWaiterCount;
+	AdaptiveLock m_lock;
+	u32 m_firstWaiterFiberIndex;	<span class="c">// first fiber on the wait list</span>
+	u32 m_poolIndex;
+
+	JobCounter();
+	~JobCounter();
+	JobCounter(<span class="k">const</span> JobCounter&amp;) = <span class="k">delete</span>;
+	JobCounter&amp; <span class="k">operator</span>=(<span class="k">const</span> JobCounter&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	u32 GetValue() <span class="k">const</span>;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobCounter.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+JobCounter::JobCounter()
+{
+	Clear();
+}
+
+JobCounter::~JobCounter()
+{
+	Release();
+}
+
+<span class="c">// Resets the value and the wait list. It keeps m_poolIndex, because the pool sets it one time.</span>
+b8 JobCounter::Clear()
+{
+	m_value.store(0, std::memory_order_relaxed);
+	m_externalWaiterCount.store(0, std::memory_order_relaxed);
+	m_lock.Clear();
+	m_firstWaiterFiberIndex = invalidFiberIndex;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 JobCounter::Release()
+{
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+u32 JobCounter::GetValue() <span class="k">const</span>
+{
+	<span class="k">return</span> m_value.load(std::memory_order_acquire);
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="list">
+	<div class="wrap">
+		<h2>A wait list with no extra memory</h2>
+		<p>A fiber waits for one counter at a time. So one <code>JobWaiter</code> for each fiber is enough. The job mutex of chapter 15 uses the same entries. The counter keeps the index of the first fiber. Each entry keeps the index of the next fiber. A wait list can hold all fibers, and it needs no allocation.</p>
+		<figure class="fig">
+			<svg viewBox="0 0 800 244" role="img" aria-label="Counter c has value 3 and first fiber 5. Entry 5 of m_pFiberWaiters has target 0 and next fiber 2. Entry 2 has target 0 and next fiber invalid. So fibers 5 and 2 wait on counter c.">
+				<defs><marker id="wa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
+				<text class="h" x="20" y="26">Counter c</text>
+				<rect class="box" x="20" y="40" width="180" height="96" rx="8"/>
+				<text class="m" x="34" y="68">m_value = 3</text>
+				<text class="m" x="34" y="92">m_lock</text>
+				<text class="m" x="34" y="116">first = 5</text>
+				<text class="h" x="240" y="26">m_pFiberWaiters (one entry for each fiber)</text>
+				<text class="s" x="271" y="102" text-anchor="middle">0</text><rect class="box" x="240" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="271" y="146" text-anchor="middle">–</text>
+				<text class="s" x="339" y="102" text-anchor="middle">1</text><rect class="box" x="308" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="339" y="146" text-anchor="middle">–</text>
+				<text class="s" x="407" y="102" text-anchor="middle">2</text><rect class="box" x="376" y="110" width="62" height="60" rx="6" style="stroke:var(--route);stroke-width:2.4"/>
+				<text class="m" x="407" y="134" text-anchor="middle">t 0</text><text class="m" x="407" y="156" text-anchor="middle">→ end</text>
+				<text class="s" x="475" y="102" text-anchor="middle">3</text><rect class="box" x="444" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="475" y="146" text-anchor="middle">–</text>
+				<text class="s" x="543" y="102" text-anchor="middle">4</text><rect class="box" x="512" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="543" y="146" text-anchor="middle">–</text>
+				<text class="s" x="611" y="102" text-anchor="middle">5</text><rect class="box" x="580" y="110" width="62" height="60" rx="6" style="stroke:var(--route);stroke-width:2.4"/>
+				<text class="m" x="611" y="134" text-anchor="middle">t 0</text><text class="m" x="611" y="156" text-anchor="middle">→ 2</text>
+				<text class="s" x="679" y="102" text-anchor="middle">6</text><rect class="box" x="648" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="679" y="146" text-anchor="middle">–</text>
+				<text class="s" x="747" y="102" text-anchor="middle">7</text><rect class="box" x="716" y="110" width="62" height="60" rx="6"/>
+				<text class="s" x="747" y="146" text-anchor="middle">–</text>
+				<path class="rt" d="M200 116H222V66H611V84" marker-end="url(#wa)"/>
+				<path class="rt" d="M611 172C611 222 407 222 407 176" marker-end="url(#wa)"/>
+				<text class="s" x="509" y="236" text-anchor="middle">next fiber on the list</text>
+			</svg>
+			<figcaption>Fibers 5 and 2 wait on counter c. Entries 0, 1, 3, 4, 6 and 7 are not on this list. Other counters use other entries of the same array.</figcaption>
+		</figure>
+		<p><b>Indices, not pointers.</b> The job system names fibers and counters by their index in a table: <code>m_ppFibers[i]</code>, <code>m_pCounters[i]</code>. A <code>u32</code> index fits in the pool queues, and it never points to freed memory.</p>
+	</div>
+</section>
+
+<section id="class">
+	<div class="wrap">
+		<h2>The JobSystem class</h2>
+		<div class="tbl"><table>
+			<thead><tr><th>Members</th><th>Use</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_pWorkerStates</code>, <code>m_workerThreadCount</code></td><td>One state for each worker</td></tr>
+				<tr><td><code>m_ppFibers</code>, <code>m_pFiberWaiters</code>, <code>m_fiberCount</code></td><td>The fiber table and the wait list entries</td></tr>
+				<tr><td><code>m_jobQueue</code></td><td>Jobs that wait for a worker</td></tr>
+				<tr><td><code>m_freeFibers</code>, <code>m_readyFibers</code></td><td>Fiber indices that are free, and that can continue</td></tr>
+				<tr><td><code>m_pCounters</code>, <code>m_counterCount</code>, <code>m_freeCounters</code></td><td>The counter pool</td></tr>
+				<tr><td><code>m_isQuitRequested</code></td><td>Release sets it. Workers stop their loop.</td></tr>
+				<tr><td><code>m_sleepingWorkerCount</code>, <code>m_wakeEpoch</code></td><td>Idle sleep and wake-up (chapter 12)</td></tr>
+				<tr><td><code>m_fiberWaitWorkerCount</code></td><td>Workers that wait for a fiber (chapter 11)</td></tr>
+				<tr><td><code>m_startReportCount</code>, <code>m_startFailCount</code></td><td>Worker start reports (chapter 9)</td></tr>
+			</tbody>
+		</table></div>
+		<div class="code"><header><span>src/jobSystem/jobSystemIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+<span class="p">#include "../sync/syncIncludes.h"</span>
+<span class="p">#include "../dataStruct/dataStructIncludes.h"</span>
+
+<span class="p">#include "jobSystemDefines.h"</span>
+<span class="p">#include "jobSystemTypes.h"</span>
+
+<span class="p">#include "jobCounter.h"</span>
+<span class="p">#include "jobMutex.h"</span>
+<span class="p">#include "jobSystem.h"</span>
+
+<span class="p">#include "fiber/fiberIncludes.h"</span>
+<span class="p">#include "workerThread/workerThreadIncludes.h"</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Fiber-based job system. Worker threads take jobs from one FIFO job queue. Each job runs inside a fiber.</span>
+<span class="c">// m_pAllocator: not owned. Only Initialize() and Release() use it, on the main thread.</span>
+<span class="c">// Initialize(): allocates all memory, creates the fibers and starts the workers. After it, nothing allocates.</span>
+<span class="c">// Initialize(): locks the thread that calls it to the first available core. Call it on the main thread.</span>
+<span class="c">// Workers: worker i runs only on the available core i. Worker 0 shares the first core with the main thread.</span>
+<span class="c">// RunJobs(): safe from jobs and from other threads. *ppCounter gets a counter from the pool.</span>
+<span class="c">// WaitForCounter(): in a job, the fiber goes on the wait list of the counter and the worker runs other jobs. On other threads, the thread blocks.</span>
+<span class="c">// LockJobMutex(): in a job, the fiber goes on the wait list of the mutex if a different job holds it. On other threads, the thread blocks.</span>
+<span class="c">// Worker loop: a ready fiber first, then a new job. A job that sets a counter to the target of a fiber pushes that fiber to m_readyFibers.</span>
+<span class="c">// Idle workers spin for workerIdleSpinCount loops, then sleep on m_wakeEpoch. A push to the job queue or the ready queue wakes them.</span>
+<span class="c">// m_pFiberWaiters: one wait list entry for each fiber. The lock of a counter or a job mutex protects the entries of the fibers on its list.</span>
+<span class="c">// Fiber pool: a wait needs a free fiber or a ready fiber. If all workers wait for one and none can come, the job system logs and aborts.</span>
+<span class="c">// Release(): stops and joins the workers. Call it only when no job runs. Call it before you release the heap of the allocator.</span>
+<span class="c">// If Initialize() fails, delete the object. Do not call Initialize() again.</span>
+<span class="k">class</span> JobSystem
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	WorkerState* m_pWorkerStates;
+	u32 m_workerThreadCount;
+	Fiber** m_ppFibers;
+	JobWaiter* m_pFiberWaiters;
+	u32 m_fiberCount;
+	MpmcQueue&lt;JobQueueEntry&gt; m_jobQueue;
+	MpmcQueue&lt;u32&gt; m_freeFibers;
+	MpmcQueue&lt;u32&gt; m_readyFibers;
+	JobCounter* m_pCounters;
+	u32 m_counterCount;
+	MpmcQueue&lt;u32&gt; m_freeCounters;
+	std::atomic&lt;b8&gt; m_isQuitRequested;
+	std::atomic&lt;u32&gt; m_sleepingWorkerCount;
+	std::atomic&lt;u32&gt; m_fiberWaitWorkerCount;	<span class="c">// workers in AcquireNextFiber</span>
+	std::atomic&lt;u32&gt; m_wakeEpoch;			<span class="c">// changes at each wake-up</span>
+	std::atomic&lt;u32&gt; m_startReportCount;	<span class="c">// workers that reported their start</span>
+	std::atomic&lt;u32&gt; m_startFailCount;
+	b8 m_isInitialized;
+
+	JobSystem(CpuHeapAllocator* pAllocator);
+	~JobSystem();
+	JobSystem(<span class="k">const</span> JobSystem&amp;) = <span class="k">delete</span>;
+	JobSystem&amp; <span class="k">operator</span>=(<span class="k">const</span> JobSystem&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 Initialize(<span class="k">const</span> JobSystemCreationDesc&amp; desc);
+	b8 RunJobs(<span class="k">const</span> JobDecl* pJobDecls, <span class="k">const</span> u32 jobCount, JobCounter** ppCounter);
+	b8 WaitForCounter(JobCounter* pCounter, <span class="k">const</span> u32 targetValue);
+	b8 WaitForCounterAndFree(JobCounter*&amp; pCounter, <span class="k">const</span> u32 targetValue);
+	b8 FreeCounter(JobCounter*&amp; pCounter);
+	b8 LockJobMutex(JobMutex* pMutex);
+	b8 TryLockJobMutex(JobMutex* pMutex);
+	b8 UnlockJobMutex(JobMutex* pMutex);
+	u32 GetWorkerThreadCount() <span class="k">const</span>;
+	u32 GetWorkerCoreIndex(<span class="k">const</span> u32 workerIndex) <span class="k">const</span>;
+	u32 GetSleepingWorkerCount() <span class="k">const</span>;
+	b8 IsWorkerThread() <span class="k">const</span>;
+<span class="k">private</span>:
+	<span class="k">static</span> <span class="k">void</span> WorkerThreadMain(<span class="k">void</span>* pParam);
+	<span class="k">static</span> <span class="k">void</span> FiberMain(<span class="k">void</span>* pParam);
+	<span class="k">void</span> RunWorkerLoop();
+	<span class="k">void</span> RunSwitchAction();
+	<span class="k">void</span> SwitchToPoolFiber(<span class="k">const</span> u32 targetFiberIndex);
+	b8 TryResumeReadyFiber();
+	b8 TryRunNextJob();
+	<span class="k">void</span> FinishJob(JobCounter* pCounter);
+	b8 HasWork() <span class="k">const</span>;
+	<span class="k">void</span> SleepUntilWork();
+	<span class="k">void</span> WakeWorkers(<span class="k">const</span> u32 wakeCount);
+	u32 AcquireNextFiber(b8&amp; isReadyFiber);
+	<span class="k">void</span> ReturnNextFiber(<span class="k">const</span> u32 fiberIndex, <span class="k">const</span> b8 isReadyFiber);
+	b8 IsFiberPoolDeadlocked() <span class="k">const</span>;
+	b8 ReleaseFiberToPool(<span class="k">const</span> u32 fiberIndex);
+	<span class="k">void</span> PushToPool(MpmcQueue&lt;u32&gt;&amp; poolQueue, <span class="k">const</span> u32 index);
+	b8 CreateFibers(<span class="k">const</span> u32 fiberCount, <span class="k">const</span> u64 stackSizeInBytes);
+	b8 CreateCounters(<span class="k">const</span> u32 counterCount);
+	b8 StartWorkerThreads(<span class="k">const</span> u32* pCoreIndices, <span class="k">const</span> u32 coreCount);
+	b8 WaitForWorkerStart();
+	<span class="k">void</span> ReportWorkerStart(<span class="k">const</span> b8 isStarted);
+	b8 WaitForCounterOnThread(JobCounter* pCounter, <span class="k">const</span> u32 targetValue);
+	b8 LockJobMutexOnThread(JobMutex* pMutex);
+};
+
+<span class="c">// Worker index of the current thread. invalidWorkerIndex on threads outside the job system.</span>
+<span class="c">// Example use: const u32 workerIndex = GetCurrentWorkerIndex();</span>
+u32 GetCurrentWorkerIndex();
+<span class="k">void</span> SetCurrentWorkerIndex(<span class="k">const</span> u32 workerIndex);</code></pre></div>
+	</div>
+</section>
+
+<section id="memory">
+	<div class="wrap">
+		<h2>Memory</h2>
+		<p>The job system gets its own monotonic heap of 1 MiB. <code>Initialize</code> allocates all tables from it, and nothing allocates after that. The OS owns the fiber stacks and the thread stacks.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Item</th><th class="n">Count</th><th class="n">Size</th><th>From</th></tr></thead>
+			<tbody>
+				<tr><td>Job queue (<code>JobQueueEntry</code>, 32 bytes)</td><td class="n">4096</td><td class="n">128 KiB</td><td>job system heap</td></tr>
+				<tr><td>Counters (<code>JobCounter</code>, 20 bytes) and the free counter queue</td><td class="n">1024</td><td class="n">24 KiB</td><td>job system heap</td></tr>
+				<tr><td>Fiber table, wait list entries, free and ready fiber queues</td><td class="n">128</td><td class="n">3 KiB</td><td>job system heap</td></tr>
+				<tr><td>Fiber objects and win64 impls</td><td class="n">128</td><td class="n">about 8 KiB</td><td>job system heap</td></tr>
+				<tr><td>Worker states, threads and thread fibers</td><td class="n">L</td><td class="n">under 2 KiB</td><td>job system heap</td></tr>
+				<tr><td><b>Job system heap, measured</b></td><td class="n"></td><td class="n"><b>287 KiB</b></td><td>Linux test build, 4 workers. Its fiber context is 1 KiB, so win64 needs about 166 KiB.</td></tr>
+				<tr><td>Fiber stacks</td><td class="n">128</td><td class="n">16 MiB</td><td>OS, committed at <code>Initialize</code></td></tr>
+				<tr><td>Worker thread stacks</td><td class="n">L</td><td class="n">OS default</td><td>OS. Only the thread fiber uses it, at start and at stop.</td></tr>
+			</tbody>
+		</table></div>
+		<p>With 32 workers, the measured heap use is 318 KiB. The 1 MiB heap is large enough for each normal CPU.</p>
+		<p>Each worker takes one fiber from the pool for its worker loop. <code>Initialize</code> fails if the pool has fewer than 2 fibers for each worker. With 64 workers, the win64 limit, 64 of the 128 fibers stay free for jobs.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>All tables have a fixed size, set at <code>Initialize</code>.</li>
+				<li>A wait list links fibers through <code>m_pFiberWaiters</code>, one entry for each fiber.</li>
+				<li>Fibers and counters are named by <code>u32</code> indices.</li>
+				<li>Only the fiber on a worker uses its <code>WorkerState</code>.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why is one JobWaiter for each fiber enough?</summary><p>A fiber can wait on only one counter at a time, because its job stops in one <code>WaitForCounter</code> call. So it is on one wait list or on none.</p></details>
+			<details><summary>Can a fiber be on a wait list and in the free fiber queue at the same time?</summary><p>No. A fiber on a wait list holds a job that waits. It goes back to the free queue only after its job ends.</p></details>
+			<details><summary>The job queue is full. What does RunJobs do?</summary><p>It logs one warning, wakes all workers and spins until a worker takes a job. Make the queue large enough so that this does not occur.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter07ThreadsAndCores.html"><small>Previous · Chapter 7</small>Worker threads and cores</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter09StartAndStop.html"><small>Next · Chapter 9</small>Start and stop</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

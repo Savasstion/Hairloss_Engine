@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One wait, step by step · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: One wait, step by step. A job waits for its child job. Follow the fibers through the queues, the counter and the pool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 2 of 16 · Ideas</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 16</div><h1>One wait, step by step</h1><p class="lead">This chapter follows one wait from start to end, with pictures. It shows what each queue holds at each step. Chapters 10 and 11 show the code of the same steps.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow a fiber from the job queue to the wait list, the ready queue and back</li><li>tell why a worker needs a second fiber for a wait</li><li>tell what happens when the main thread waits</li></ul></div></div></div>
+<main>
+<section id="flow">
+	<div class="wrap">
+		<h2>Wait and resume</h2>
+		<p>Job J waits for its child job K. The six steps show the job queue, one worker, the counter, the ready queue and the fiber pool. Magenta fibers hold a job that waits.</p>
+		<div class="steps" id="steps">
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 1"></svg><p><b>1</b> Fiber A runs job J. J calls <code>RunJobs</code> for child job K. Counter c is 1.</p></div>
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 2"></svg><p><b>2</b> J calls <code>WaitForCounter(c, 0)</code>. The worker locks c, puts A on its wait list and switches to free fiber B. B unlocks c.</p></div>
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 3"></svg><p><b>3</b> B runs the worker loop. The ready queue is empty, so B takes K from the job queue and runs it.</p></div>
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 4"></svg><p><b>4</b> K ends. Under the lock of c, the worker sets c to 0 and moves A to the ready queue. Then it wakes a worker that sleeps.</p></div>
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 5"></svg><p><b>5</b> A worker takes A from the ready queue and switches to it. A puts B back in the pool after the switch.</p></div>
+			<div class="step"><svg viewBox="0 0 300 140" role="img" aria-label="Step 6"></svg><p><b>6</b> J continues after <code>WaitForCounter</code>. It can continue on a different worker. No worker thread blocked.</p></div>
+		</div>
+
+	</div>
+</section>
+
+<section id="look">
+	<div class="wrap">
+		<h2>What to look at</h2>
+		<ul>
+			<li><b>Two fibers for one wait.</b> In step 2, the worker cannot continue on fiber A, because A holds the stack of job J. So it takes fiber B from the pool. A wait always needs a second fiber: a free fiber or a ready fiber.</li>
+			<li><b>The counter lock.</b> In step 2, the worker locks counter c before it puts A on the wait list. Fiber B unlocks c after the switch. Chapter 10 explains why the next fiber must do the unlock.</li>
+			<li><b>Who moves A.</b> In step 4, no worker scans for A. The job that sets c to 0 finds A on the wait list of c and moves it.</li>
+			<li><b>A different worker.</b> In step 5, any worker can take A. Job J can start on core 2 and continue on core 5.</li>
+			<li><b>The fiber goes back.</b> In step 5, fiber B is now not in use. It goes back to the pool after the switch, not before it.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="fast">
+	<div class="wrap">
+		<h2>Two short cases</h2>
+		<h3>The child job ended before the wait</h3>
+		<p>If K ends before J calls <code>WaitForCounter</code>, counter c is already 0. <code>WaitForCounter</code> reads the value and returns immediately. No fiber switch occurs.</p>
+		<h3>The main thread waits</h3>
+		<p>The main thread is not a worker and has no fiber. Its <code>WaitForCounter</code> blocks the thread with <code>std::atomic::wait</code>. The <code>FinishJob</code> that sets the counter to the target wakes it. This is correct for the main thread, because it has no jobs to run during the wait.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>A wait in a job puts the fiber on the wait list and continues the worker on a second fiber.</li>
+				<li>The job that sets the counter to the target moves the fibers that wait to the ready queue.</li>
+				<li>A fiber can continue on a different worker and a different core.</li>
+				<li>A thread outside the job system blocks in the OS until the counter reaches the target.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>In step 2, why can the worker not continue on fiber A?</summary><p>Fiber A holds the stack of job J, which waits. If the worker runs a new job on A, that job writes over the stack of J.</p></details>
+			<details><summary>After step 4, two workers sleep. How many workers does FinishJob wake?</summary><p>One. It moved one fiber to the ready queue, so one worker has new work.</p></details>
+			<details><summary>The pool has no free fiber and no ready fiber in step 2. What can the worker do?</summary><p>It must wait for a fiber. It spins until a job on a different worker frees a fiber or makes one ready. Chapter 11 shows this wait, and how the job system finds a deadlock.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter01Concepts.html"><small>Previous · Chapter 1</small>Jobs, fibers and workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter03BaseCode.html"><small>Next · Chapter 3</small>Base code and module layout</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

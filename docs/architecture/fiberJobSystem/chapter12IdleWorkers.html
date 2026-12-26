@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idle workers · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Idle workers. Spin, then sleep. How a worker wakes, and why no wake-up is lost.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 12 of 16 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 12 of 16</div><h1>Idle workers</h1><p class="lead">A worker with no work must not use its core at full power for all of the frame. This chapter shows how an idle worker spins for a short time, then sleeps, and how new work wakes it with no lost wake-up.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell why a worker spins before it sleeps</li><li>name each source of a wake-up</li><li>tell how two fences make a lost wake-up impossible</li></ul></div></div></div>
+<main>
+<section id="idle">
+	<div class="wrap">
+		<h2>Spin, then sleep</h2>
+		<p>A worker with no ready fiber and no job spins for 1024 <code>CpuPause</code> loops, because new work often comes soon. A sleep and a wake-up cost microseconds, and a short spin costs less. If no work comes, the worker sleeps on <code>m_wakeEpoch</code> with <code>std::atomic::wait</code>. On win64, this is <code>WaitOnAddress</code>. A worker that sleeps uses no CPU time.</p>
+		<p>The wake epoch is a number that changes at each wake-up. A worker sleeps "while the epoch has the value that I read". <code>WakeWorkers</code> changes the epoch, then notifies the sleepers.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Wake source</th><th>When</th><th class="n">Workers woken</th></tr></thead>
+			<tbody>
+				<tr><td><code>RunJobs</code></td><td>After it pushes its jobs</td><td class="n">job count</td></tr>
+				<tr><td><code>FinishJob</code></td><td>After it moves fibers to the ready queue</td><td class="n">fibers moved</td></tr>
+				<tr><td><code>ReturnNextFiber</code></td><td>A wait did not use its ready fiber and pushes it back</td><td class="n">1</td></tr>
+				<tr><td><code>Release</code></td><td>Stop</td><td class="n">all</td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="lost">
+	<div class="wrap">
+		<h2>No lost wake-up</h2>
+		<p>The danger: a worker checks the queues and sees no work. Before it sleeps, a different thread pushes a job and sees no sleeper, so it wakes nobody. Then the worker sleeps with a job in the queue. Both sides use a fence to stop this:</p>
+		<div class="race">
+			<div>
+				<h3>Sleeper: SleepUntilWork</h3>
+				<ol>
+					<li>Read the wake epoch.</li>
+					<li>Add 1 to <code>m_sleepingWorkerCount</code>.</li>
+					<li>seq_cst fence.</li>
+					<li>Check both queues again. If there is work, do not sleep.</li>
+					<li>Sleep while the epoch has the value of step 1.</li>
+				</ol>
+			</div>
+			<div>
+				<h3>Waker: RunJobs, FinishJob</h3>
+				<ol>
+					<li>Push the job or the ready fiber.</li>
+					<li>seq_cst fence (in <code>WakeWorkers</code>).</li>
+					<li>Read <code>m_sleepingWorkerCount</code>. If it is 0, stop.</li>
+					<li>Change the epoch.</li>
+					<li>Notify the sleepers.</li>
+				</ol>
+			</div>
+		</div>
+		<p>The two fences make sure that at least one side sees the write of the other. Either the sleeper sees the work in its step 4, or the waker sees the sleeper in its step 3. The waker can change the epoch before the sleeper gets to step 5. Then the wait returns immediately, because the value is not the value of step 1.</p>
+		<p>A worker can wake with no work for it, because a different worker took the work first. It then spins and sleeps again. This costs a little CPU time, but it is always correct.</p>
+	</div>
+</section>
+
+<section id="code">
+	<div class="wrap">
+		<h2>The code</h2>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: HasWork</span><button type="button">Copy</button></header><pre><code><span class="c">// True if the job queue or the ready queue has an item. A snapshot: other workers can take the item first.</span>
+b8 JobSystem::HasWork() <span class="k">const</span>
+{
+	<span class="k">return</span> !m_readyFibers.IsEmpty() || !m_jobQueue.IsEmpty();
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: SleepUntilWork</span><button type="button">Copy</button></header><pre><code><span class="c">// Sleeps until WakeWorkers() or Release() changes m_wakeEpoch.</span>
+<span class="c">// The worker counts itself as asleep, then checks for work one more time. WakeWorkers() pushes, then reads the count.</span>
+<span class="c">// The two seq_cst fences make sure that at least one side sees the other, so no wake-up is lost.</span>
+<span class="c">// A wake-up with no work for this worker is possible. The worker loop then spins and sleeps again.</span>
+<span class="k">void</span> JobSystem::SleepUntilWork()
+{
+	<span class="k">const</span> u32 wakeEpoch = m_wakeEpoch.load(std::memory_order_acquire);
+	m_sleepingWorkerCount.fetch_add(1, std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">if</span> (!HasWork() &amp;&amp; !m_isQuitRequested.load(std::memory_order_acquire))
+	{
+		m_wakeEpoch.wait(wakeEpoch, std::memory_order_acquire);
+	}
+
+	m_sleepingWorkerCount.fetch_sub(1, std::memory_order_relaxed);
+}</code></pre></div>
+		<p><code>WakeWorkers</code> calls the OS only if a worker sleeps. If it must wake all sleepers, it calls <code>notify_all</code> one time. If not, it calls <code>notify_one</code> for each worker that it must wake.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WakeWorkers</span><button type="button">Copy</button></header><pre><code><span class="c">// Wakes up to wakeCount workers that sleep. Call it after a push to the job queue or to the ready queue.</span>
+<span class="c">// Workers that sleep and get no notify stay asleep, also when m_wakeEpoch changed.</span>
+<span class="k">void</span> JobSystem::WakeWorkers(<span class="k">const</span> u32 wakeCount)
+{
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">const</span> u32 sleepingWorkerCount = m_sleepingWorkerCount.load(std::memory_order_relaxed);
+	<span class="k">if</span> (sleepingWorkerCount == 0 || wakeCount == 0)
+	{
+		<span class="k">return</span>;
+	}
+
+	m_wakeEpoch.fetch_add(1, std::memory_order_release);
+	<span class="k">if</span> (wakeCount &gt;= sleepingWorkerCount)
+	{
+		m_wakeEpoch.notify_all();
+
+		<span class="k">return</span>;
+	}
+
+	<span class="k">for</span> (u32 wakeIndex = 0; wakeIndex &lt; wakeCount; ++wakeIndex)
+	{
+		m_wakeEpoch.notify_one();
+	}
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: GetSleepingWorkerCount</span><button type="button">Copy</button></header><pre><code><span class="c">// A snapshot of the workers that sleep now. For tests and the profiler.</span>
+u32 JobSystem::GetSleepingWorkerCount() <span class="k">const</span>
+{
+	<span class="k">return</span> m_sleepingWorkerCount.load(std::memory_order_relaxed);
+}</code></pre></div>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>Job System Workers Sleep When Idle And Wake For New Jobs: all workers sleep, RunJobs wakes them</li>
+				<li>Job System Wakes A Sleeping Worker For Fibers That A Job Made Ready: one worker sleeps with 8 fibers on a wait list, and the other worker ends the job and wakes it</li>
+			</ul>
+		</div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>An idle worker spins 1024 times, then sleeps on the wake epoch.</li>
+				<li>Each push to the job queue or the ready queue calls <code>WakeWorkers</code>.</li>
+				<li>Two seq_cst fences make sure that no wake-up is lost.</li>
+				<li>A wake-up with no work is possible, and it is safe.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does the sleeper check the queues again after it adds itself to the count?</summary><p>A job can arrive between the first check and the count. If the waker read the count before the add, it saw no sleeper. The second check finds that job.</p></details>
+			<details><summary>Why does the wait use the epoch, and not a flag?</summary><p>The epoch changes at each wake-up, so a sleeper can tell if a wake-up occurred after it read the value. A flag that goes up and down again can hide a wake-up.</p></details>
+			<details><summary>No worker sleeps. What does WakeWorkers cost?</summary><p>One fence and one atomic read. It does not call the OS.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter11Waiting.html"><small>Previous · Chapter 11</small>Waits on a counter</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter13UsingJobs.html"><small>Next · Chapter 13</small>Jobs in the engine</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

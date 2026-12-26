@@ -1,0 +1,5094 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All planned files · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: All planned files. Each planned file in full, for copy and for review.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Appendix · Appendix</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Appendix</div><h1>All planned files</h1><p class="lead">Each planned file in full, in the order of the chapters. Use this page to copy a file or to review a file as a whole.</p></div></div></div>
+<main>
+<section id="g0">
+	<div class="wrap">
+		<h2>Base code (chapter 3)</h2>
+		<p>Groups: <a href="#g0">Base code (chapter 3)</a>, <a href="#g1">sync (chapter 4)</a>, <a href="#g2">dataStruct (chapter 5)</a>, <a href="#g3">fiber (chapter 6)</a>, <a href="#g4">workerThread (chapter 7)</a>, <a href="#g5">jobSystem (chapters 8 to 12)</a>, <a href="#g6">App and CMake (chapter 13)</a>, <a href="#g7">Tests (chapter 14)</a>, <a href="#g8">Job mutex (chapter 15)</a>.</p>
+		<div class="code"><header><span>src/platformConfig/platformConfigUtils.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#pragma region CPU_HINTS</span>
+<span class="c">// Tells the CPU that the caller is in a spin-wait loop</span>
+<span class="c">// Example use: while (isLocked.load()) { CpuPause(); }</span>
+<span class="k">inline</span> <span class="k">void</span> CpuPause()
+{
+<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
+	_mm_pause();
+<span class="p">#else</span>
+	std::this_thread::yield();
+<span class="p">#endif</span>
+}
+<span class="p">#pragma endregion	// CPU_HINTS</span></code></pre></div>
+		<div class="code"><header><span>src/platformConfig/platformConfigIncludes.h (changed)</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "platformConfigDefines.h"</span>
+<span class="p">#include "platformConfigTypes.h"</span>
+
+<span class="p">#include &lt;memory&gt;</span>
+<span class="p">#include &lt;new&gt;</span>
+<span class="p">#include &lt;print&gt;</span>
+<span class="p">#include &lt;format&gt;</span>
+<span class="p">#include &lt;string_view&gt;</span>
+<span class="p">#include &lt;cstddef&gt;</span>
+<span class="p">#include &lt;cstdint&gt;</span>
+<span class="p">#include &lt;cstdlib&gt;</span>
+<span class="p">#include &lt;concepts&gt;</span>
+<span class="p">#include &lt;type_traits&gt;</span>
+<span class="p">#include &lt;vector&gt;</span>
+<span class="p">#include &lt;algorithm&gt;</span>
+<span class="p">#include &lt;memory_resource&gt;</span>
+<span class="p">#include &lt;atomic&gt;</span>
+<span class="p">#include &lt;thread&gt;</span>
+
+<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
+<span class="p">	#include &lt;immintrin.h&gt;</span>
+<span class="p">#endif</span>
+
+<span class="p">#include "platformConfigUtils.h"</span>
+
+<span class="p">#include "../logging/loggingIncludes.h"</span>
+<span class="p">#include "../memory/memoryIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)	// Win64</span>
+<span class="p">	#include "platform/win64/win64PlatformIncludes.h"</span>
+<span class="p">#endif</span></code></pre></div>
+		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add before protected:)</span><button type="button">Copy</button></header><pre><code>	<span class="c">// Allocates and value-constructs count objects of T. Returns nullptr if the allocator is not initialized or count is not valid.</span>
+	<span class="c">// Example use: u32* pIndices = pAllocator-&gt;NewArray&lt;u32&gt;(256);</span>
+	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
+	T* NewArray(<span class="k">const</span> size_t count)
+	{
+		<span class="c">// The maximum count stops an overflow of count * sizeof(T)</span>
+		<span class="k">if</span> (!CheckInitialized(__FUNCTION__) || !CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
+		{
+			<span class="k">return</span> <span class="k">nullptr</span>;
+		}
+
+		std::pmr::polymorphic_allocator&lt;T&gt; polymorphicAllocator(GetMemoryResource());
+		T* pArray = polymorphicAllocator.allocate(count);
+		std::uninitialized_value_construct_n(pArray, count);
+
+		<span class="k">return</span> pArray;
+	}
+
+	<span class="c">// Destroys count objects, frees the array and sets the pointer to nullptr. Use the same count as in NewArray.</span>
+	<span class="c">// Example use: pAllocator-&gt;DeleteArray(pIndices, 256);</span>
+	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
+	b8 DeleteArray(T*&amp; pArray, <span class="k">const</span> size_t count)
+	{
+		<span class="k">if</span> (!pArray)
+		{
+			<span class="k">return</span> <span class="k">true</span>;
+		}
+
+		<span class="c">// A count that is not valid frees the wrong size: keep the array</span>
+		<span class="k">if</span> (!CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
+		{
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		std::destroy_n(pArray, count);
+
+		<span class="c">// The allocator is released, but the heap memory is still there: do not free</span>
+		<span class="k">if</span> (!CheckInitialized(__FUNCTION__))
+		{
+			pArray = <span class="k">nullptr</span>;
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		std::pmr::polymorphic_allocator&lt;T&gt; polymorphicAllocator(GetMemoryResource());
+		polymorphicAllocator.deallocate(pArray, count);
+		pArray = <span class="k">nullptr</span>;
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}</code></pre></div>
+		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add under protected:)</span><button type="button">Copy</button></header><pre><code>	b8 CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>;</code></pre></div>
+		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code><span class="c">// Checks that an array count is 1 to maxCount. NewArray and DeleteArray call it, because templates in the header cannot log.</span>
+b8 CpuHeapAllocator::CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>
+{
+	<span class="k">if</span> (count == 0 || count &gt; maxCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Array count {} is not valid. Use 1 to {}"</span>,
+			pCallerName,
+			count,
+			maxCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+	</div>
+</section>
+<section id="g1">
+	<div class="wrap">
+		<h2>sync (chapter 4)</h2>
+		<div class="code"><header><span>src/sync/syncIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+
+<span class="p">#include "syncDefines.h"</span>
+
+<span class="p">#include "adaptiveLock.h"</span></code></pre></div>
+		<div class="code"><header><span>src/sync/syncDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// AdaptiveLock</span>
+<span class="k">constexpr</span> u32 adaptiveLockSpinCount = 256;	<span class="c">// CpuPause loops before the OS wait</span></code></pre></div>
+		<div class="code"><header><span>src/sync/adaptiveLock.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Lock for short sections. It spins first, then waits in the OS until an unlock.</span>
+<span class="c">// m_state: 0 = unlocked, 1 = locked, 2 = locked and a thread can wait in the OS.</span>
+<span class="c">// No thread owns it. Because of this, one thread or fiber can lock it, and a different one can unlock it.</span>
+<span class="c">// Lock(): if the OS stops the holder, the other threads do not spin for all of that time. They wait in the OS.</span>
+<span class="c">// Lock(): do not wait for a counter while you hold it. The job system is the only exception.</span>
+<span class="k">class</span> AdaptiveLock
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_state;
+
+	AdaptiveLock();
+	~AdaptiveLock();
+	AdaptiveLock(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
+	AdaptiveLock&amp; <span class="k">operator</span>=(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	<span class="k">void</span> Lock();
+	b8 TryLock();
+	<span class="k">void</span> Unlock();
+};</code></pre></div>
+		<div class="code"><header><span>src/sync/adaptiveLock.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "syncIncludes.h"</span>
+
+AdaptiveLock::AdaptiveLock()
+{
+	Clear();
+}
+
+AdaptiveLock::~AdaptiveLock()
+{
+	Release();
+}
+
+b8 AdaptiveLock::Clear()
+{
+	m_state.store(0, std::memory_order_relaxed);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 AdaptiveLock::Release()
+{
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Spins for adaptiveLockSpinCount tries, because most holders unlock soon.</span>
+<span class="c">// Then it sets the state to 2 and waits in the OS (std::atomic wait). Unlock() wakes one waiter.</span>
+<span class="c">// A thread that wakes sets the state to 2 again, because more threads can wait.</span>
+<span class="k">void</span> AdaptiveLock::Lock()
+{
+	<span class="c">// Spin</span>
+	<span class="k">for</span> (u32 spinIndex = 0; spinIndex &lt; adaptiveLockSpinCount; ++spinIndex)
+	{
+		u32 expectedState = 0;
+		<span class="k">if</span> (m_state.load(std::memory_order_relaxed) == 0 &amp;&amp; m_state.compare_exchange_weak(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed))
+		{
+			<span class="k">return</span>;
+		}
+
+		CpuPause();
+	}
+
+	<span class="c">// OS wait</span>
+	<span class="k">while</span> (m_state.exchange(2, std::memory_order_acquire) != 0)
+	{
+		m_state.wait(2, std::memory_order_relaxed);
+	}
+}
+
+b8 AdaptiveLock::TryLock()
+{
+	u32 expectedState = 0;
+
+	<span class="k">return</span> m_state.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
+}
+
+<span class="c">// Wakes one waiter only if a thread can wait in the OS</span>
+<span class="k">void</span> AdaptiveLock::Unlock()
+{
+	<span class="k">if</span> (m_state.exchange(0, std::memory_order_release) == 2)
+	{
+		m_state.notify_one();
+	}
+}</code></pre></div>
+	</div>
+</section>
+<section id="g2">
+	<div class="wrap">
+		<h2>dataStruct (chapter 5)</h2>
+		<div class="code"><header><span>src/dataStruct/dataStructIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+<span class="p">#include "../sync/syncIncludes.h"</span>
+
+<span class="p">#include "mpmcQueue.h"</span></code></pre></div>
+		<div class="code"><header><span>src/dataStruct/mpmcQueue.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Bounded multi-producer, multi-consumer FIFO queue. A fixed-size ring buffer under an AdaptiveLock.</span>
+<span class="c">// m_pAllocator: not owned. It must stay alive longer than the queue.</span>
+<span class="c">// Initialize(): allocates all items. Call it before other threads use the queue. After it, nothing allocates.</span>
+<span class="c">// TryPush(): returns false only if the queue is full. TryPop(): returns false only if the queue is empty.</span>
+<span class="c">// The lock makes the results exact. If the OS stops a thread in a push or a pop, the other threads spin, then wait in the OS.</span>
+<span class="c">// IsEmpty(), GetCount(): a snapshot with no lock. It can be old. Use it only to skip a TryPop() that has no use.</span>
+<span class="c">// Do not wait or switch fibers in a push or a pop.</span>
+<span class="c">// Example use: MpmcQueue&lt;u32&gt; freeFibers; freeFibers.Initialize(pAllocator, 128); freeFibers.TryPush(7);</span>
+<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
+<span class="k">class</span> MpmcQueue
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	T* m_pItems;
+	u32 m_capacity;
+	u32 m_popIndex;				<span class="c">// oldest item</span>
+	std::atomic&lt;u32&gt; m_count;	<span class="c">// written under m_lock</span>
+	AdaptiveLock m_lock;
+
+	MpmcQueue()
+	{
+		Clear();
+	}
+
+	~MpmcQueue()
+	{
+		Release();
+	}
+
+	MpmcQueue(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
+	MpmcQueue&amp; <span class="k">operator</span>=(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
+
+	b8 Clear()
+	{
+		m_pAllocator	= <span class="k">nullptr</span>;
+		m_pItems		= <span class="k">nullptr</span>;
+		m_capacity		= 0;
+		m_popIndex		= 0;
+		m_count.store(0, std::memory_order_relaxed);
+		m_lock.Clear();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 Release()
+	{
+		b8 isReleased = <span class="k">true</span>;
+		<span class="k">if</span> (m_pAllocator &amp;&amp; m_pItems)
+		{
+			isReleased = m_pAllocator-&gt;DeleteArray(m_pItems, m_capacity);
+			<span class="k">if</span> (!isReleased)
+			{
+				DebugLogError(
+					<span class="s">"{}: Item array deletion for {} items failed"</span>,
+					__FUNCTION__,
+					m_capacity
+				);
+			}
+		}
+
+		Clear();
+
+		<span class="k">return</span> isReleased;
+	}
+
+	b8 Initialize(CpuHeapAllocator* pAllocator, <span class="k">const</span> u32 capacity)
+	{
+		<span class="k">if</span> (m_pItems || !pAllocator || capacity == 0)
+		{
+			DebugLogError(
+				<span class="s">"{}: Needs an allocator, a capacity above 0 and no earlier Initialize. Capacity: {}"</span>,
+				__FUNCTION__,
+				capacity
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pItems = pAllocator-&gt;NewArray&lt;T&gt;(capacity);
+		<span class="k">if</span> (!m_pItems)
+		{
+			DebugLogError(
+				<span class="s">"{}: Item array allocation for {} items failed"</span>,
+				__FUNCTION__,
+				capacity
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pAllocator	= pAllocator;
+		m_capacity		= capacity;
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 TryPush(<span class="k">const</span> T&amp; value)
+	{
+		m_lock.Lock();
+
+		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
+		<span class="k">if</span> (count == m_capacity)
+		{
+			m_lock.Unlock();
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pItems[(m_popIndex + count) % m_capacity] = value;
+		m_count.store(count + 1, std::memory_order_relaxed);
+
+		m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 TryPop(T&amp; outValue)
+	{
+		m_lock.Lock();
+
+		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
+		<span class="k">if</span> (count == 0)
+		{
+			m_lock.Unlock();
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		outValue	= m_pItems[m_popIndex];
+		m_popIndex	= (m_popIndex + 1) % m_capacity;
+		m_count.store(count - 1, std::memory_order_relaxed);
+
+		m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 IsEmpty() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_count.load(std::memory_order_relaxed) == 0;
+	}
+
+	u32 GetCount() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_count.load(std::memory_order_relaxed);
+	}
+
+	u32 GetCapacity() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_capacity;
+	}
+};</code></pre></div>
+	</div>
+</section>
+<section id="g3">
+	<div class="wrap">
+		<h2>fiber (chapter 6)</h2>
+		<div class="code"><header><span>src/jobSystem/fiber/fiberIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../jobSystemIncludes.h"</span>
+
+<span class="p">#include "fiberTypes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+<span class="p">	#include "platform/win64/win64FiberImpl.h"</span>
+<span class="p">#endif</span>
+
+<span class="p">#include "fiber.h"</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/fiber/fiberTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Fiber function. It must never return: on win64, a return stops the thread.</span>
+<span class="c">// Example use: void FiberMain(void* pParam);</span>
+<span class="k">using</span> FiberEntryPoint = <span class="k">void</span>(*)(<span class="k">void</span>* pParam);
+
+<span class="c">// Fiber creation parameters</span>
+<span class="c">// m_stackSizeInBytes: reserved and committed at creation</span>
+<span class="k">struct</span> FiberCreationDesc
+{
+	FiberEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	u64 m_stackSizeInBytes;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/fiber/fiber.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Platform-agnostic fiber: a stack and saved registers. It sends all calls to FiberImpl.</span>
+<span class="c">// m_pAllocator: not owned. It must stay alive longer than the fiber.</span>
+<span class="c">// m_pFiberImpl: owned, allocated from m_pAllocator</span>
+<span class="c">// CreateFiberContext() or ConvertCurrentThread(): call one of them, one time</span>
+<span class="c">// SwitchTo(): call it only on the fiber that runs now on the current thread</span>
+<span class="c">// Release(): do not call it on the fiber that runs now</span>
+<span class="k">class</span> Fiber
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	FiberImpl* m_pFiberImpl;
+
+	Fiber(CpuHeapAllocator* pAllocator);
+	~Fiber();
+	Fiber(<span class="k">const</span> Fiber&amp;) = <span class="k">delete</span>;
+	Fiber&amp; <span class="k">operator</span>=(<span class="k">const</span> Fiber&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc);
+	b8 ConvertCurrentThread();
+	b8 RevertCurrentThread();
+	b8 SwitchTo(Fiber* pTargetFiber);
+	<span class="k">void</span>* GetNativeFiberHandle() <span class="k">const</span>;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/fiber/fiber.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "fiberIncludes.h"</span>
+
+<span class="c">// Allocates the FiberImpl from pAllocator. It does not create the OS fiber. To create it, call CreateFiberContext().</span>
+<span class="c">// Without an allocator, it logs and keeps the impl as nullptr. Then, later calls fail safely.</span>
+Fiber::Fiber(CpuHeapAllocator* pAllocator)
+{
+	Clear();
+
+	m_pAllocator = pAllocator;
+	<span class="k">if</span> (!m_pAllocator)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber needs an allocator"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span>;
+	}
+
+	m_pFiberImpl = m_pAllocator-&gt;NewObject&lt;FiberImpl&gt;();
+}
+
+Fiber::~Fiber()
+{
+	Release();
+}
+
+b8 Fiber::Clear()
+{
+	m_pAllocator	= <span class="k">nullptr</span>;
+	m_pFiberImpl	= <span class="k">nullptr</span>;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Deletes the FiberImpl. The FiberImpl destructor deletes the OS fiber.</span>
+b8 Fiber::Release()
+{
+	<span class="k">if</span> (m_pAllocator)
+	{
+		m_pAllocator-&gt;DeleteObject(m_pFiberImpl);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 Fiber::CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (!m_pFiberImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pFiberImpl-&gt;CreateFiberContext(desc);
+}
+
+b8 Fiber::ConvertCurrentThread()
+{
+	<span class="k">if</span> (!m_pFiberImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pFiberImpl-&gt;ConvertCurrentThread();
+}
+
+b8 Fiber::RevertCurrentThread()
+{
+	<span class="k">if</span> (!m_pFiberImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pFiberImpl-&gt;RevertCurrentThread();
+}
+
+<span class="c">// Saves the registers of this fiber and resumes pTargetFiber.</span>
+<span class="c">// The function returns only when a different fiber switches back to this fiber, possibly on a different thread.</span>
+b8 Fiber::SwitchTo(Fiber* pTargetFiber)
+{
+	<span class="k">if</span> (!m_pFiberImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pFiberImpl-&gt;SwitchTo(pTargetFiber);
+}
+
+<span class="c">// Returns the type-erased OS fiber (the Win32 fiber address on win64). Returns nullptr if there is no fiber.</span>
+<span class="k">void</span>* Fiber::GetNativeFiberHandle() <span class="k">const</span>
+{
+	<span class="k">return</span> m_pFiberImpl ? m_pFiberImpl-&gt;GetNativeFiberHandle() : <span class="k">nullptr</span>;
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/fiber/platform/win64/win64FiberImpl.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// win64 fiber impl over the Win32 fiber API</span>
+<span class="c">// m_pNativeFiber: owned if m_isThreadFiber is false. Release() calls DeleteFiber.</span>
+<span class="c">// m_isThreadFiber: true after ConvertCurrentThread(). Call RevertCurrentThread() on the same thread.</span>
+<span class="k">class</span> FiberImpl
+{
+<span class="k">public</span>:
+	<span class="k">void</span>* m_pNativeFiber;
+	FiberEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	b8 m_isThreadFiber;
+
+	FiberImpl();
+	~FiberImpl();
+	b8 Clear();
+	b8 Release();
+
+	b8 CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc);
+	b8 ConvertCurrentThread();
+	b8 RevertCurrentThread();
+	b8 SwitchTo(Fiber* pTargetFiber);
+	<span class="k">void</span>* GetNativeFiberHandle() <span class="k">const</span>;
+<span class="k">private</span>:
+	<span class="k">static</span> <span class="k">void</span> WINAPI NativeFiberEntry(<span class="k">void</span>* pParam);
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/fiber/platform/win64/win64FiberImpl.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../fiberIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+
+FiberImpl::FiberImpl()
+{
+	Clear();
+}
+
+FiberImpl::~FiberImpl()
+{
+	Release();
+}
+
+b8 FiberImpl::Clear()
+{
+	m_pNativeFiber	= <span class="k">nullptr</span>;
+	m_pEntryPoint	= <span class="k">nullptr</span>;
+	m_pParam		= <span class="k">nullptr</span>;
+	m_isThreadFiber	= <span class="k">false</span>;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Deletes the Win32 fiber and its stack. Do not call it on the fiber that runs now.</span>
+<span class="c">// It does not delete a converted thread. Call RevertCurrentThread() on that thread.</span>
+b8 FiberImpl::Release()
+{
+	<span class="k">if</span> (m_pNativeFiber &amp;&amp; !m_isThreadFiber)
+	{
+		DeleteFiber(m_pNativeFiber);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Creates a Win32 fiber with its own stack. The fiber starts at the first SwitchTo() to it.</span>
+<span class="c">// It commits the full stack, so that no guard page fault occurs in a frame.</span>
+<span class="c">// FIBER_FLAG_FLOAT_SWITCH also saves the floating-point state.</span>
+b8 FiberImpl::CreateFiberContext(<span class="k">const</span> FiberCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (m_pNativeFiber)
+	{
+		DebugLogWarning(
+			<span class="s">"{}: Fiber already exists, skipping"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!desc.m_pEntryPoint || desc.m_stackSizeInBytes == 0)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an entry point and a stack size"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pEntryPoint	= desc.m_pEntryPoint;
+	m_pParam		= desc.m_pParam;
+
+	<span class="c">// Fiber creation</span>
+	m_pNativeFiber = CreateFiberEx(
+		static_cast&lt;SIZE_T&gt;(desc.m_stackSizeInBytes),
+		static_cast&lt;SIZE_T&gt;(desc.m_stackSizeInBytes),
+		FIBER_FLAG_FLOAT_SWITCH,
+		FiberImpl::NativeFiberEntry,
+		<span class="k">this</span>
+	);
+
+	<span class="k">if</span> (!m_pNativeFiber)
+	{
+		LogError(
+			<span class="s">"{}: CreateFiberEx with a {} byte stack failed: {}"</span>,
+			__FUNCTION__,
+			desc.m_stackSizeInBytes,
+			GetLastError()
+		);
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Converts the current thread to a fiber. A thread must be a fiber before it can switch to other fibers.</span>
+b8 FiberImpl::ConvertCurrentThread()
+{
+	<span class="k">if</span> (m_pNativeFiber)
+	{
+		DebugLogWarning(
+			<span class="s">"{}: Fiber already exists, skipping"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pNativeFiber = ConvertThreadToFiberEx(<span class="k">nullptr</span>, FIBER_FLAG_FLOAT_SWITCH);
+	<span class="k">if</span> (!m_pNativeFiber)
+	{
+		LogError(
+			<span class="s">"{}: ConvertThreadToFiberEx failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_isThreadFiber = <span class="k">true</span>;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Converts the current thread back to a normal thread. Call it on the thread fiber, after the last switch back.</span>
+b8 FiberImpl::RevertCurrentThread()
+{
+	<span class="k">if</span> (!m_isThreadFiber)
+	{
+		DebugLogError(
+			<span class="s">"{}: Fiber is not a converted thread"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!ConvertFiberToThread())
+	{
+		LogError(
+			<span class="s">"{}: ConvertFiberToThread failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
+{
+	<span class="k">void</span>* pTargetNativeFiber = pTargetFiber ? pTargetFiber-&gt;GetNativeFiberHandle() : <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pTargetNativeFiber)
+	{
+		DebugLogError(
+			<span class="s">"{}: Target fiber does not exist"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	SwitchToFiber(pTargetNativeFiber);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="k">void</span>* FiberImpl::GetNativeFiberHandle() <span class="k">const</span>
+{
+	<span class="k">return</span> m_pNativeFiber;
+}
+
+<span class="c">// Win32 start routine. It calls the engine entry point.</span>
+<span class="c">// If the entry point returns, the function aborts, because a return from a fiber stops the thread.</span>
+<span class="k">void</span> WINAPI FiberImpl::NativeFiberEntry(<span class="k">void</span>* pParam)
+{
+	FiberImpl* pFiberImpl = static_cast&lt;FiberImpl*&gt;(pParam);
+	pFiberImpl-&gt;m_pEntryPoint(pFiberImpl-&gt;m_pParam);
+
+	LogError(
+		<span class="s">"{}: Fiber entry point returned"</span>,
+		__FUNCTION__
+	);
+
+	std::abort();
+}
+
+<span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
+	</div>
+</section>
+<section id="g4">
+	<div class="wrap">
+		<h2>workerThread (chapter 7)</h2>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../jobSystemIncludes.h"</span>
+
+<span class="p">#include "workerThreadDefines.h"</span>
+<span class="p">#include "workerThreadTypes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+<span class="p">	#include "platform/win64/win64WorkerThreadImpl.h"</span>
+<span class="p">#endif</span>
+
+<span class="p">#include "workerThread.h"</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Core list</span>
+<span class="k">constexpr</span> u32 maxCoreCount = 64;	<span class="c">// one processor group on win64</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Thread function</span>
+<span class="c">// Example use: void WorkerThreadMain(void* pParam);</span>
+<span class="k">using</span> WorkerThreadEntryPoint = <span class="k">void</span>(*)(<span class="k">void</span>* pParam);
+
+<span class="c">// WorkerThread creation parameters</span>
+<span class="c">// m_coreIndex: the thread runs only on this logical core</span>
+<span class="c">// m_workerIndex: used in the thread name for the debugger</span>
+<span class="k">struct</span> WorkerThreadCreationDesc
+{
+	WorkerThreadEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	u32 m_coreIndex;
+	u32 m_workerIndex;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThread.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Platform-agnostic OS thread for the job system. It sends all calls to WorkerThreadImpl.</span>
+<span class="c">// m_pAllocator: not owned. It must stay alive longer than the thread object.</span>
+<span class="c">// m_pWorkerThreadImpl: owned, allocated from m_pAllocator</span>
+<span class="c">// StartThread(): the thread runs only on the logical core in the desc, from its first instruction</span>
+<span class="c">// Release(): joins the thread first. The entry point must return before.</span>
+<span class="c">// Static functions: they need no WorkerThread object</span>
+<span class="k">class</span> WorkerThread
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	WorkerThreadImpl* m_pWorkerThreadImpl;
+
+	WorkerThread(CpuHeapAllocator* pAllocator);
+	~WorkerThread();
+	WorkerThread(<span class="k">const</span> WorkerThread&amp;) = <span class="k">delete</span>;
+	WorkerThread&amp; <span class="k">operator</span>=(<span class="k">const</span> WorkerThread&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc);
+	b8 JoinThread();
+
+	<span class="k">static</span> u32 GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount);
+	<span class="k">static</span> b8 LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex);
+	<span class="k">static</span> u32 GetCurrentCoreIndex();
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThread.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "workerThreadIncludes.h"</span>
+
+<span class="c">// Allocates the WorkerThreadImpl from pAllocator. It does not start the OS thread. To start it, call StartThread().</span>
+WorkerThread::WorkerThread(CpuHeapAllocator* pAllocator)
+{
+	Clear();
+
+	m_pAllocator = pAllocator;
+	<span class="k">if</span> (!m_pAllocator)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread needs an allocator"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span>;
+	}
+
+	m_pWorkerThreadImpl = m_pAllocator-&gt;NewObject&lt;WorkerThreadImpl&gt;();
+}
+
+WorkerThread::~WorkerThread()
+{
+	Release();
+}
+
+b8 WorkerThread::Clear()
+{
+	m_pAllocator		= <span class="k">nullptr</span>;
+	m_pWorkerThreadImpl	= <span class="k">nullptr</span>;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Deletes the WorkerThreadImpl. The WorkerThreadImpl destructor joins the OS thread.</span>
+b8 WorkerThread::Release()
+{
+	<span class="k">if</span> (m_pAllocator)
+	{
+		m_pAllocator-&gt;DeleteObject(m_pWorkerThreadImpl);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 WorkerThread::StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (!m_pWorkerThreadImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pWorkerThreadImpl-&gt;StartThread(desc);
+}
+
+b8 WorkerThread::JoinThread()
+{
+	<span class="k">if</span> (!m_pWorkerThreadImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pWorkerThreadImpl-&gt;JoinThread();
+}
+
+<span class="c">// Writes the logical cores that this process can use to pCoreIndices, in order. Returns the count.</span>
+<span class="c">// Example use: u32 coreIndices[maxCoreCount]{}; const u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);</span>
+u32 WorkerThread::GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount)
+{
+	<span class="k">if</span> (!pCoreIndices || maxCount == 0)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an array with a size above 0"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> 0;
+	}
+
+	<span class="k">return</span> WorkerThreadImpl::GetAvailableCores(pCoreIndices, maxCount);
+}
+
+b8 WorkerThread::LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex)
+{
+	<span class="k">return</span> WorkerThreadImpl::LockCurrentThreadToCore(coreIndex);
+}
+
+<span class="c">// Logical core that runs the current thread now. For tests and the profiler.</span>
+u32 WorkerThread::GetCurrentCoreIndex()
+{
+	<span class="k">return</span> WorkerThreadImpl::GetCurrentCoreIndex();
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// win64 worker thread impl over CreateThread</span>
+<span class="c">// m_pThreadHandle: owned. JoinThread() waits for the thread, then closes the handle. Release() calls JoinThread().</span>
+<span class="c">// Core functions: only processor group 0 (logical cores 0 to 63)</span>
+<span class="k">class</span> WorkerThreadImpl
+{
+<span class="k">public</span>:
+	HANDLE m_pThreadHandle;
+	WorkerThreadEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	u32 m_threadId;
+
+	WorkerThreadImpl();
+	~WorkerThreadImpl();
+	b8 Clear();
+	b8 Release();
+
+	b8 StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc);
+	b8 JoinThread();
+
+	<span class="k">static</span> u32 GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount);
+	<span class="k">static</span> b8 LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex);
+	<span class="k">static</span> u32 GetCurrentCoreIndex();
+<span class="k">private</span>:
+	<span class="k">static</span> DWORD WINAPI NativeThreadEntry(<span class="k">void</span>* pParam);
+	<span class="k">static</span> <span class="k">void</span> StopSuspendedThread(HANDLE pThreadHandle);
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../workerThreadIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+
+WorkerThreadImpl::WorkerThreadImpl()
+{
+	Clear();
+}
+
+WorkerThreadImpl::~WorkerThreadImpl()
+{
+	Release();
+}
+
+b8 WorkerThreadImpl::Clear()
+{
+	m_pThreadHandle	= <span class="k">nullptr</span>;
+	m_pEntryPoint	= <span class="k">nullptr</span>;
+	m_pParam		= <span class="k">nullptr</span>;
+	m_threadId		= 0;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 WorkerThreadImpl::Release()
+{
+	<span class="k">const</span> b8 isJoined = m_pThreadHandle ? JoinThread() : <span class="k">true</span>;
+
+	Clear();
+
+	<span class="k">return</span> isJoined;
+}
+
+<span class="c">// Creates the thread suspended. Then it locks the thread to logical core desc.m_coreIndex, sets the debugger name and resumes the thread.</span>
+<span class="c">// The lock prevents core switches. If the lock fails, the thread stops before it runs code, and the function fails.</span>
+b8 WorkerThreadImpl::StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (m_pThreadHandle)
+	{
+		DebugLogWarning(
+			<span class="s">"{}: Thread already started, skipping"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!desc.m_pEntryPoint || desc.m_coreIndex &gt;= maxCoreCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an entry point and a core index below {}. Core index: {}"</span>,
+			__FUNCTION__,
+			maxCoreCount,
+			desc.m_coreIndex
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pEntryPoint	= desc.m_pEntryPoint;
+	m_pParam		= desc.m_pParam;
+
+	<span class="c">// Thread creation</span>
+	DWORD threadId = 0;
+	HANDLE pThreadHandle = CreateThread(
+		<span class="k">nullptr</span>,
+		0,
+		WorkerThreadImpl::NativeThreadEntry,
+		<span class="k">this</span>,
+		CREATE_SUSPENDED,
+		&amp;threadId
+	);
+
+	<span class="k">if</span> (!pThreadHandle)
+	{
+		LogError(
+			<span class="s">"{}: CreateThread failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Core lock</span>
+	<span class="k">const</span> DWORD_PTR affinityMask = static_cast&lt;DWORD_PTR&gt;(1) &lt;&lt; desc.m_coreIndex;
+	<span class="k">if</span> (SetThreadAffinityMask(pThreadHandle, affinityMask) == 0)
+	{
+		LogError(
+			<span class="s">"{}: SetThreadAffinityMask for worker {} on core {} failed: {}"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex,
+			desc.m_coreIndex,
+			GetLastError()
+		);
+
+		StopSuspendedThread(pThreadHandle);
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Debugger name</span>
+	wchar_t threadName[32]{};
+	<span class="k">if</span> (swprintf_s(threadName, <span class="s">L"Hairloss Worker %u"</span>, desc.m_workerIndex) &lt; 0)
+	{
+		LogWarning(
+			<span class="s">"{}: Name for worker {} failed, thread has no name"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex
+		);
+	}
+	<span class="k">else</span>
+	{
+		<span class="k">const</span> HRESULT result = SetThreadDescription(pThreadHandle, threadName);
+		<span class="k">if</span> (FAILED(result))
+		{
+			LogWarning(
+				<span class="s">"{}: SetThreadDescription for worker {} failed: {:#x}"</span>,
+				__FUNCTION__,
+				desc.m_workerIndex,
+				static_cast&lt;u32&gt;(result)
+			);
+		}
+	}
+
+	<span class="c">// Thread start</span>
+	<span class="k">if</span> (ResumeThread(pThreadHandle) == static_cast&lt;DWORD&gt;(-1))
+	{
+		LogError(
+			<span class="s">"{}: ResumeThread for worker {} failed: {}"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex,
+			GetLastError()
+		);
+
+		StopSuspendedThread(pThreadHandle);
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pThreadHandle	= pThreadHandle;
+	m_threadId		= static_cast&lt;u32&gt;(threadId);
+
+	DebugLog(
+		<span class="s">"{}: Started worker {} on core {}"</span>,
+		__FUNCTION__,
+		desc.m_workerIndex,
+		desc.m_coreIndex
+	);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Waits until the entry point returns, then closes the handle</span>
+b8 WorkerThreadImpl::JoinThread()
+{
+	<span class="k">if</span> (!m_pThreadHandle)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">const</span> DWORD waitResult = WaitForSingleObject(m_pThreadHandle, INFINITE);
+	<span class="k">if</span> (waitResult != WAIT_OBJECT_0)
+	{
+		LogError(
+			<span class="s">"{}: WaitForSingleObject failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!CloseHandle(m_pThreadHandle))
+	{
+		LogWarning(
+			<span class="s">"{}: CloseHandle failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Reads the process affinity mask of processor group 0. Each set bit is one logical core that the process can use.</span>
+<span class="c">// If the system has more logical cores than group 0, it logs one warning. The other groups stay unused.</span>
+u32 WorkerThreadImpl::GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount)
+{
+	DWORD_PTR processMask	= 0;
+	DWORD_PTR systemMask	= 0;
+	<span class="k">if</span> (!GetProcessAffinityMask(GetCurrentProcess(), &amp;processMask, &amp;systemMask))
+	{
+		LogError(
+			<span class="s">"{}: GetProcessAffinityMask failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> 0;
+	}
+
+	<span class="k">const</span> DWORD systemCoreCount = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+	<span class="k">if</span> (systemCoreCount &gt; maxCoreCount)
+	{
+		LogWarning(
+			<span class="s">"{}: The system has {} logical cores. Only processor group 0 is used"</span>,
+			__FUNCTION__,
+			systemCoreCount
+		);
+	}
+
+	u32 coreCount = 0;
+	<span class="k">for</span> (u32 coreIndex = 0; coreIndex &lt; maxCoreCount &amp;&amp; coreCount &lt; maxCount; ++coreIndex)
+	{
+		<span class="k">if</span> ((processMask &gt;&gt; coreIndex) &amp; 1)
+		{
+			pCoreIndices[coreCount] = coreIndex;
+			++coreCount;
+		}
+	}
+
+	<span class="k">return</span> coreCount;
+}
+
+<span class="c">// Locks the thread that calls it to one logical core</span>
+b8 WorkerThreadImpl::LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex)
+{
+	<span class="k">if</span> (coreIndex &gt;= maxCoreCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Core index {} is not below {}"</span>,
+			__FUNCTION__,
+			coreIndex,
+			maxCoreCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">const</span> DWORD_PTR affinityMask = static_cast&lt;DWORD_PTR&gt;(1) &lt;&lt; coreIndex;
+	<span class="k">if</span> (SetThreadAffinityMask(GetCurrentThread(), affinityMask) == 0)
+	{
+		LogError(
+			<span class="s">"{}: SetThreadAffinityMask on core {} failed: {}"</span>,
+			__FUNCTION__,
+			coreIndex,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+u32 WorkerThreadImpl::GetCurrentCoreIndex()
+{
+	<span class="k">return</span> static_cast&lt;u32&gt;(GetCurrentProcessorNumber());
+}
+
+<span class="c">// Win32 start routine. It calls the engine entry point.</span>
+DWORD WINAPI WorkerThreadImpl::NativeThreadEntry(<span class="k">void</span>* pParam)
+{
+	WorkerThreadImpl* pWorkerThreadImpl = static_cast&lt;WorkerThreadImpl*&gt;(pParam);
+	pWorkerThreadImpl-&gt;m_pEntryPoint(pWorkerThreadImpl-&gt;m_pParam);
+
+	<span class="k">return</span> 0;
+}
+
+<span class="c">// Stops a thread that never ran, then closes its handle. TerminateThread is safe here, because the thread ran no code.</span>
+<span class="k">void</span> WorkerThreadImpl::StopSuspendedThread(HANDLE pThreadHandle)
+{
+	<span class="k">if</span> (!TerminateThread(pThreadHandle, 1))
+	{
+		LogError(
+			<span class="s">"{}: TerminateThread failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+
+	<span class="k">if</span> (!CloseHandle(pThreadHandle))
+	{
+		LogWarning(
+			<span class="s">"{}: CloseHandle failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+}
+
+<span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
+	</div>
+</section>
+<section id="g5">
+	<div class="wrap">
+		<h2>jobSystem (chapters 8 to 12)</h2>
+		<div class="code"><header><span>src/jobSystem/jobSystemIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+<span class="p">#include "../sync/syncIncludes.h"</span>
+<span class="p">#include "../dataStruct/dataStructIncludes.h"</span>
+
+<span class="p">#include "jobSystemDefines.h"</span>
+<span class="p">#include "jobSystemTypes.h"</span>
+
+<span class="p">#include "jobCounter.h"</span>
+<span class="p">#include "jobMutex.h"</span>
+<span class="p">#include "jobSystem.h"</span>
+
+<span class="p">#include "fiber/fiberIncludes.h"</span>
+<span class="p">#include "workerThread/workerThreadIncludes.h"</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystemDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Fiber pool</span>
+<span class="k">constexpr</span> u32 defaultFiberCount = 128;
+<span class="k">constexpr</span> u64 defaultFiberStackSizeInBytes = KB(128);
+
+<span class="c">// Queues and counters</span>
+<span class="k">constexpr</span> u32 defaultJobQueueCapacity = 4096;
+<span class="k">constexpr</span> u32 defaultJobCounterCount = 1024;
+
+<span class="c">// Idle workers</span>
+<span class="k">constexpr</span> u32 workerIdleSpinCount = 1024;		<span class="c">// CpuPause loops before sleep</span>
+
+<span class="c">// Fiber pool deadlock</span>
+<span class="k">constexpr</span> u32 fiberDeadlockConfirmCount = 4096;	<span class="c">// checks in a row before abort</span>
+
+<span class="c">// Job system heap</span>
+<span class="k">constexpr</span> u64 defaultJobSystemHeapCapacityInBytes = MB(1);
+
+<span class="c">// Invalid indices</span>
+<span class="k">constexpr</span> u32 invalidWorkerIndex = 0xFFFFFFFF;
+<span class="k">constexpr</span> u32 invalidFiberIndex = 0xFFFFFFFF;</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystemTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Work that the next fiber does on a worker, immediately after a switch</span>
+<span class="c">// FREE_FIBER: the old fiber goes back to the free fiber queue</span>
+<span class="c">// UNLOCK_COUNTER: the old fiber is on the wait list of a counter. The next fiber unlocks that counter.</span>
+<span class="c">// UNLOCK_JOB_MUTEX: the old fiber is on the wait list of a job mutex. The next fiber unlocks the wait list lock of that mutex.</span>
+<span class="k">enum</span> <span class="k">class</span> FiberSwitchAction
+{
+	NONE,
+	FREE_FIBER,
+	UNLOCK_COUNTER,
+	UNLOCK_JOB_MUTEX,
+	UNDEFINED
+};
+
+<span class="c">// Forward declarations</span>
+<span class="k">class</span> JobSystem;
+<span class="k">class</span> JobCounter;
+<span class="k">class</span> JobMutex;
+<span class="k">class</span> Fiber;
+<span class="k">class</span> WorkerThread;
+
+<span class="c">// Job function</span>
+<span class="c">// Example use: void AnimateObjectJob(JobSystem* pJobSystem, void* pParam);</span>
+<span class="k">using</span> JobEntryPoint = <span class="k">void</span>(*)(JobSystem* pJobSystem, <span class="k">void</span>* pParam);
+
+<span class="c">// One job. Make it on the stack. RunJobs copies it.</span>
+<span class="c">// m_pDebugName: static string or nullptr</span>
+<span class="k">struct</span> JobDecl
+{
+	JobEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	<span class="k">const</span> char* m_pDebugName;
+};
+
+<span class="c">// JobSystem creation parameters</span>
+<span class="c">// m_workerThreadCount: 0 = one worker for each available logical core</span>
+<span class="c">// Other zero counts and sizes: the defaults in jobSystemDefines.h</span>
+<span class="k">struct</span> JobSystemCreationDesc
+{
+	u32 m_workerThreadCount;
+	u32 m_fiberCount;
+	u64 m_fiberStackSizeInBytes;
+	u32 m_jobQueueCapacity;
+	u32 m_jobCounterCount;
+};
+
+<span class="c">// Job in the job queue</span>
+<span class="k">struct</span> JobQueueEntry
+{
+	JobDecl m_decl;
+	JobCounter* m_pCounter;
+};
+
+<span class="c">// Wait list entry of one fiber. A fiber waits for one counter or one job mutex at a time, so one entry for each fiber is enough.</span>
+<span class="c">// m_targetValue: not used on the wait list of a job mutex</span>
+<span class="c">// m_nextFiberIndex: invalidFiberIndex at the end of the list</span>
+<span class="k">struct</span> JobWaiter
+{
+	u32 m_targetValue;
+	u32 m_nextFiberIndex;	<span class="c">// next fiber on the same wait list</span>
+};
+
+<span class="c">// State of one worker thread</span>
+<span class="c">// Only the fiber that runs on this worker reads or writes it.</span>
+<span class="c">// m_pThreadFiber: the converted OS thread. It runs only at start and at stop.</span>
+<span class="c">// m_switchAction, m_switchFiberIndex, m_pSwitchCounter, m_pSwitchJobMutex: set before a switch, done by the next fiber</span>
+<span class="k">struct</span> WorkerState
+{
+	JobSystem* m_pJobSystem;
+	WorkerThread* m_pThread;
+	Fiber* m_pThreadFiber;
+	u32 m_workerIndex;
+	u32 m_coreIndex;
+	u32 m_currentFiberIndex;
+	FiberSwitchAction m_switchAction;
+	u32 m_switchFiberIndex;
+	JobCounter* m_pSwitchCounter;
+	JobMutex* m_pSwitchJobMutex;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobCounter.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Atomic job counter from the JobSystem pool. RunJobs sets it to the job count. Each finished job decrements it.</span>
+<span class="c">// m_lock: protects the wait list. A fiber that waits keeps it locked during its switch. The next fiber unlocks it.</span>
+<span class="c">// m_firstWaiterFiberIndex: the wait list is linked through JobSystem::m_pFiberWaiters. invalidFiberIndex if no fiber waits.</span>
+<span class="c">// m_externalWaiterCount: threads outside the job system that block in WaitForCounter</span>
+<span class="c">// m_poolIndex: slot in the pool, for FreeCounter</span>
+<span class="c">// Only JobSystem changes the members. Other code only calls GetValue().</span>
+<span class="k">class</span> JobCounter
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_value;
+	std::atomic&lt;u32&gt; m_externalWaiterCount;
+	AdaptiveLock m_lock;
+	u32 m_firstWaiterFiberIndex;	<span class="c">// first fiber on the wait list</span>
+	u32 m_poolIndex;
+
+	JobCounter();
+	~JobCounter();
+	JobCounter(<span class="k">const</span> JobCounter&amp;) = <span class="k">delete</span>;
+	JobCounter&amp; <span class="k">operator</span>=(<span class="k">const</span> JobCounter&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	u32 GetValue() <span class="k">const</span>;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobCounter.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+JobCounter::JobCounter()
+{
+	Clear();
+}
+
+JobCounter::~JobCounter()
+{
+	Release();
+}
+
+<span class="c">// Resets the value and the wait list. It keeps m_poolIndex, because the pool sets it one time.</span>
+b8 JobCounter::Clear()
+{
+	m_value.store(0, std::memory_order_relaxed);
+	m_externalWaiterCount.store(0, std::memory_order_relaxed);
+	m_lock.Clear();
+	m_firstWaiterFiberIndex = invalidFiberIndex;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 JobCounter::Release()
+{
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+u32 JobCounter::GetValue() <span class="k">const</span>
+{
+	<span class="k">return</span> m_value.load(std::memory_order_acquire);
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Fiber-based job system. Worker threads take jobs from one FIFO job queue. Each job runs inside a fiber.</span>
+<span class="c">// m_pAllocator: not owned. Only Initialize() and Release() use it, on the main thread.</span>
+<span class="c">// Initialize(): allocates all memory, creates the fibers and starts the workers. After it, nothing allocates.</span>
+<span class="c">// Initialize(): locks the thread that calls it to the first available core. Call it on the main thread.</span>
+<span class="c">// Workers: worker i runs only on the available core i. Worker 0 shares the first core with the main thread.</span>
+<span class="c">// RunJobs(): safe from jobs and from other threads. *ppCounter gets a counter from the pool.</span>
+<span class="c">// WaitForCounter(): in a job, the fiber goes on the wait list of the counter and the worker runs other jobs. On other threads, the thread blocks.</span>
+<span class="c">// LockJobMutex(): in a job, the fiber goes on the wait list of the mutex if a different job holds it. On other threads, the thread blocks.</span>
+<span class="c">// Worker loop: a ready fiber first, then a new job. A job that sets a counter to the target of a fiber pushes that fiber to m_readyFibers.</span>
+<span class="c">// Idle workers spin for workerIdleSpinCount loops, then sleep on m_wakeEpoch. A push to the job queue or the ready queue wakes them.</span>
+<span class="c">// m_pFiberWaiters: one wait list entry for each fiber. The lock of a counter or a job mutex protects the entries of the fibers on its list.</span>
+<span class="c">// Fiber pool: a wait needs a free fiber or a ready fiber. If all workers wait for one and none can come, the job system logs and aborts.</span>
+<span class="c">// Release(): stops and joins the workers. Call it only when no job runs. Call it before you release the heap of the allocator.</span>
+<span class="c">// If Initialize() fails, delete the object. Do not call Initialize() again.</span>
+<span class="k">class</span> JobSystem
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	WorkerState* m_pWorkerStates;
+	u32 m_workerThreadCount;
+	Fiber** m_ppFibers;
+	JobWaiter* m_pFiberWaiters;
+	u32 m_fiberCount;
+	MpmcQueue&lt;JobQueueEntry&gt; m_jobQueue;
+	MpmcQueue&lt;u32&gt; m_freeFibers;
+	MpmcQueue&lt;u32&gt; m_readyFibers;
+	JobCounter* m_pCounters;
+	u32 m_counterCount;
+	MpmcQueue&lt;u32&gt; m_freeCounters;
+	std::atomic&lt;b8&gt; m_isQuitRequested;
+	std::atomic&lt;u32&gt; m_sleepingWorkerCount;
+	std::atomic&lt;u32&gt; m_fiberWaitWorkerCount;	<span class="c">// workers in AcquireNextFiber</span>
+	std::atomic&lt;u32&gt; m_wakeEpoch;			<span class="c">// changes at each wake-up</span>
+	std::atomic&lt;u32&gt; m_startReportCount;	<span class="c">// workers that reported their start</span>
+	std::atomic&lt;u32&gt; m_startFailCount;
+	b8 m_isInitialized;
+
+	JobSystem(CpuHeapAllocator* pAllocator);
+	~JobSystem();
+	JobSystem(<span class="k">const</span> JobSystem&amp;) = <span class="k">delete</span>;
+	JobSystem&amp; <span class="k">operator</span>=(<span class="k">const</span> JobSystem&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 Initialize(<span class="k">const</span> JobSystemCreationDesc&amp; desc);
+	b8 RunJobs(<span class="k">const</span> JobDecl* pJobDecls, <span class="k">const</span> u32 jobCount, JobCounter** ppCounter);
+	b8 WaitForCounter(JobCounter* pCounter, <span class="k">const</span> u32 targetValue);
+	b8 WaitForCounterAndFree(JobCounter*&amp; pCounter, <span class="k">const</span> u32 targetValue);
+	b8 FreeCounter(JobCounter*&amp; pCounter);
+	b8 LockJobMutex(JobMutex* pMutex);
+	b8 TryLockJobMutex(JobMutex* pMutex);
+	b8 UnlockJobMutex(JobMutex* pMutex);
+	u32 GetWorkerThreadCount() <span class="k">const</span>;
+	u32 GetWorkerCoreIndex(<span class="k">const</span> u32 workerIndex) <span class="k">const</span>;
+	u32 GetSleepingWorkerCount() <span class="k">const</span>;
+	b8 IsWorkerThread() <span class="k">const</span>;
+<span class="k">private</span>:
+	<span class="k">static</span> <span class="k">void</span> WorkerThreadMain(<span class="k">void</span>* pParam);
+	<span class="k">static</span> <span class="k">void</span> FiberMain(<span class="k">void</span>* pParam);
+	<span class="k">void</span> RunWorkerLoop();
+	<span class="k">void</span> RunSwitchAction();
+	<span class="k">void</span> SwitchToPoolFiber(<span class="k">const</span> u32 targetFiberIndex);
+	b8 TryResumeReadyFiber();
+	b8 TryRunNextJob();
+	<span class="k">void</span> FinishJob(JobCounter* pCounter);
+	b8 HasWork() <span class="k">const</span>;
+	<span class="k">void</span> SleepUntilWork();
+	<span class="k">void</span> WakeWorkers(<span class="k">const</span> u32 wakeCount);
+	u32 AcquireNextFiber(b8&amp; isReadyFiber);
+	<span class="k">void</span> ReturnNextFiber(<span class="k">const</span> u32 fiberIndex, <span class="k">const</span> b8 isReadyFiber);
+	b8 IsFiberPoolDeadlocked() <span class="k">const</span>;
+	b8 ReleaseFiberToPool(<span class="k">const</span> u32 fiberIndex);
+	<span class="k">void</span> PushToPool(MpmcQueue&lt;u32&gt;&amp; poolQueue, <span class="k">const</span> u32 index);
+	b8 CreateFibers(<span class="k">const</span> u32 fiberCount, <span class="k">const</span> u64 stackSizeInBytes);
+	b8 CreateCounters(<span class="k">const</span> u32 counterCount);
+	b8 StartWorkerThreads(<span class="k">const</span> u32* pCoreIndices, <span class="k">const</span> u32 coreCount);
+	b8 WaitForWorkerStart();
+	<span class="k">void</span> ReportWorkerStart(<span class="k">const</span> b8 isStarted);
+	b8 WaitForCounterOnThread(JobCounter* pCounter, <span class="k">const</span> u32 targetValue);
+	b8 LockJobMutexOnThread(JobMutex* pMutex);
+};
+
+<span class="c">// Worker index of the current thread. invalidWorkerIndex on threads outside the job system.</span>
+<span class="c">// Example use: const u32 workerIndex = GetCurrentWorkerIndex();</span>
+u32 GetCurrentWorkerIndex();
+<span class="k">void</span> SetCurrentWorkerIndex(<span class="k">const</span> u32 workerIndex);</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+<span class="c">// Keeps pAllocator. It allocates nothing. To create the fibers and start the workers, call Initialize().</span>
+JobSystem::JobSystem(CpuHeapAllocator* pAllocator)
+{
+	Clear();
+
+	m_pAllocator = pAllocator;
+	<span class="k">if</span> (!m_pAllocator)
+	{
+		DebugLogError(
+			<span class="s">"{}: JobSystem needs an allocator"</span>,
+			__FUNCTION__
+		);
+	}
+}
+
+JobSystem::~JobSystem()
+{
+	Release();
+}
+
+b8 JobSystem::Clear()
+{
+	m_pAllocator		= <span class="k">nullptr</span>;
+	m_pWorkerStates		= <span class="k">nullptr</span>;
+	m_workerThreadCount	= 0;
+	m_ppFibers			= <span class="k">nullptr</span>;
+	m_pFiberWaiters		= <span class="k">nullptr</span>;
+	m_fiberCount		= 0;
+	m_pCounters			= <span class="k">nullptr</span>;
+	m_counterCount		= 0;
+	m_isInitialized		= <span class="k">false</span>;
+	m_isQuitRequested.store(<span class="k">false</span>, std::memory_order_relaxed);
+	m_sleepingWorkerCount.store(0, std::memory_order_relaxed);
+	m_fiberWaitWorkerCount.store(0, std::memory_order_relaxed);
+	m_wakeEpoch.store(0, std::memory_order_relaxed);
+	m_startReportCount.store(0, std::memory_order_relaxed);
+	m_startFailCount.store(0, std::memory_order_relaxed);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Asks the workers to stop and joins them. Then it deletes the threads, the fibers, the counters and the queues.</span>
+<span class="c">// Call it only when no job runs and no fiber waits. Fibers on a wait list are lost.</span>
+<span class="c">// If a worker does not stop, it frees nothing, because that worker can still use the memory. The memory goes with the heap.</span>
+b8 JobSystem::Release()
+{
+	<span class="c">// Worker threads first: no fiber runs after this. Workers that sleep wake up and see the quit request.</span>
+	m_isQuitRequested.store(<span class="k">true</span>, std::memory_order_release);
+	m_wakeEpoch.fetch_add(1, std::memory_order_release);
+	m_wakeEpoch.notify_all();
+
+	b8 isEachWorkerStopped = <span class="k">true</span>;
+	<span class="k">if</span> (m_pWorkerStates)
+	{
+		<span class="k">for</span> (u32 workerIndex = 0; workerIndex &lt; m_workerThreadCount; ++workerIndex)
+		{
+			WorkerThread* pThread = m_pWorkerStates[workerIndex].m_pThread;
+			<span class="k">if</span> (pThread &amp;&amp; !pThread-&gt;JoinThread())
+			{
+				LogError(
+					<span class="s">"{}: Worker {} did not stop"</span>,
+					__FUNCTION__,
+					workerIndex
+				);
+
+				isEachWorkerStopped = <span class="k">false</span>;
+			}
+		}
+	}
+
+	<span class="c">// A worker that still runs can use all members: free nothing</span>
+	<span class="k">if</span> (!isEachWorkerStopped)
+	{
+		LogError(
+			<span class="s">"{}: Workers still run. The job system memory stays allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="c">// Queue destructors must not free the cells</span>
+		m_jobQueue.Clear();
+		m_freeFibers.Clear();
+		m_readyFibers.Clear();
+		m_freeCounters.Clear();
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	b8 isReleased = <span class="k">true</span>;
+	<span class="k">if</span> (m_pAllocator &amp;&amp; m_pWorkerStates)
+	{
+		<span class="k">for</span> (u32 workerIndex = 0; workerIndex &lt; m_workerThreadCount; ++workerIndex)
+		{
+			WorkerState&amp; workerState = m_pWorkerStates[workerIndex];
+			isReleased = m_pAllocator-&gt;DeleteObject(workerState.m_pThread) &amp;&amp; isReleased;
+			isReleased = m_pAllocator-&gt;DeleteObject(workerState.m_pThreadFiber) &amp;&amp; isReleased;
+		}
+
+		isReleased = m_pAllocator-&gt;DeleteArray(m_pWorkerStates, m_workerThreadCount) &amp;&amp; isReleased;
+	}
+
+	<span class="c">// Pool fibers</span>
+	<span class="k">if</span> (m_pAllocator &amp;&amp; m_ppFibers)
+	{
+		<span class="k">for</span> (u32 fiberIndex = 0; fiberIndex &lt; m_fiberCount; ++fiberIndex)
+		{
+			isReleased = m_pAllocator-&gt;DeleteObject(m_ppFibers[fiberIndex]) &amp;&amp; isReleased;
+		}
+
+		isReleased = m_pAllocator-&gt;DeleteArray(m_ppFibers, m_fiberCount) &amp;&amp; isReleased;
+	}
+
+	<span class="k">if</span> (m_pAllocator &amp;&amp; m_pFiberWaiters)
+	{
+		isReleased = m_pAllocator-&gt;DeleteArray(m_pFiberWaiters, m_fiberCount) &amp;&amp; isReleased;
+	}
+
+	<span class="c">// Counters and queues</span>
+	<span class="k">if</span> (m_pAllocator &amp;&amp; m_pCounters)
+	{
+		isReleased = m_pAllocator-&gt;DeleteArray(m_pCounters, m_counterCount) &amp;&amp; isReleased;
+	}
+
+	isReleased = m_jobQueue.Release() &amp;&amp; isReleased;
+	isReleased = m_freeFibers.Release() &amp;&amp; isReleased;
+	isReleased = m_readyFibers.Release() &amp;&amp; isReleased;
+	isReleased = m_freeCounters.Release() &amp;&amp; isReleased;
+
+	<span class="k">if</span> (!isReleased)
+	{
+		LogError(
+			<span class="s">"{}: Job system release had errors"</span>,
+			__FUNCTION__
+		);
+	}
+	<span class="k">else</span> <span class="k">if</span> (m_isInitialized)
+	{
+		DebugLog(
+			<span class="s">"{}: Job system released"</span>,
+			__FUNCTION__
+		);
+	}
+
+	Clear();
+
+	<span class="k">return</span> isReleased;
+}
+
+<span class="c">// Order: core list, main thread core lock, queues, fibers, counters, then worker threads. All allocation occurs here, on the current thread.</span>
+<span class="c">// Zero values in desc use the defaults. The main thread and worker 0 get the first available core. Worker i gets the available core i.</span>
+<span class="c">// With more workers than cores, the cores repeat, and two workers share a core. Then the function logs a warning.</span>
+<span class="c">// If a step fails, it releases all that it made. Then delete the object.</span>
+b8 JobSystem::Initialize(<span class="k">const</span> JobSystemCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (m_isInitialized || !m_pAllocator)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an allocator and no earlier Initialize"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Core list</span>
+	u32 coreIndices[maxCoreCount]{};
+	<span class="k">const</span> u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);
+	<span class="k">if</span> (coreCount == 0)
+	{
+		LogError(
+			<span class="s">"{}: No available core"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Settings</span>
+	<span class="k">const</span> u32 workerThreadCount		= desc.m_workerThreadCount != 0 ? desc.m_workerThreadCount : coreCount;
+	<span class="k">const</span> u32 fiberCount			= desc.m_fiberCount != 0 ? desc.m_fiberCount : defaultFiberCount;
+	<span class="k">const</span> u64 stackSizeInBytes		= desc.m_fiberStackSizeInBytes != 0 ? desc.m_fiberStackSizeInBytes : defaultFiberStackSizeInBytes;
+	<span class="k">const</span> u32 jobQueueCapacity		= desc.m_jobQueueCapacity != 0 ? desc.m_jobQueueCapacity : defaultJobQueueCapacity;
+	<span class="k">const</span> u32 counterCount			= desc.m_jobCounterCount != 0 ? desc.m_jobCounterCount : defaultJobCounterCount;
+
+	<span class="c">// Each worker needs a loop fiber and a spare fiber for a job that waits</span>
+	<span class="k">if</span> (fiberCount &lt; workerThreadCount * 2)
+	{
+		DebugLogError(
+			<span class="s">"{}: {} fibers is not enough for {} workers. Use at least {}"</span>,
+			__FUNCTION__,
+			fiberCount,
+			workerThreadCount,
+			workerThreadCount * 2
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (workerThreadCount &gt; coreCount)
+	{
+		LogWarning(
+			<span class="s">"{}: {} workers on {} cores. Some workers share a core"</span>,
+			__FUNCTION__,
+			workerThreadCount,
+			coreCount
+		);
+	}
+
+	<span class="c">// Main thread core lock</span>
+	<span class="k">if</span> (!WorkerThread::LockCurrentThreadToCore(coreIndices[0]))
+	{
+		LogError(
+			<span class="s">"{}: Main thread lock to core {} failed"</span>,
+			__FUNCTION__,
+			coreIndices[0]
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_workerThreadCount = workerThreadCount;
+
+	<span class="c">// Queues</span>
+	<span class="k">const</span> b8 isQueueCreated = m_jobQueue.Initialize(m_pAllocator, jobQueueCapacity) &amp;&amp; m_readyFibers.Initialize(m_pAllocator, fiberCount);
+	<span class="k">if</span> (!isQueueCreated)
+	{
+		LogError(
+			<span class="s">"{}: Job queue creation failed"</span>,
+			__FUNCTION__
+		);
+
+		Release();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Fibers</span>
+	<span class="k">if</span> (!CreateFibers(fiberCount, stackSizeInBytes))
+	{
+		LogError(
+			<span class="s">"{}: Fiber creation failed"</span>,
+			__FUNCTION__
+		);
+
+		Release();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Counters</span>
+	<span class="k">if</span> (!CreateCounters(counterCount))
+	{
+		LogError(
+			<span class="s">"{}: Counter creation failed"</span>,
+			__FUNCTION__
+		);
+
+		Release();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Worker threads</span>
+	<span class="k">if</span> (!StartWorkerThreads(coreIndices, coreCount))
+	{
+		LogError(
+			<span class="s">"{}: Worker thread start failed"</span>,
+			__FUNCTION__
+		);
+
+		Release();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Each worker reports if it started its loop</span>
+	<span class="k">if</span> (!WaitForWorkerStart())
+	{
+		LogError(
+			<span class="s">"{}: {} of {} workers did not start"</span>,
+			__FUNCTION__,
+			m_startFailCount.load(std::memory_order_acquire),
+			m_workerThreadCount
+		);
+
+		Release();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_isInitialized = <span class="k">true</span>;
+
+	DebugLog(
+		<span class="s">"{}: {} workers, main thread on core {}, {} fibers, {} counters"</span>,
+		__FUNCTION__,
+		m_workerThreadCount,
+		coreIndices[0],
+		fiberCount,
+		counterCount
+	);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Takes a counter from the pool and sets it to jobCount. Then it pushes each job to the job queue and wakes workers that sleep.</span>
+<span class="c">// The caller owns the counter. Free it with WaitForCounterAndFree() or FreeCounter().</span>
+<span class="c">// ppCounter can be nullptr for jobs that nobody waits for.</span>
+<span class="c">// If the job queue is full, the function spins until a worker takes a job. Make the job queue large enough.</span>
+b8 JobSystem::RunJobs(<span class="k">const</span> JobDecl* pJobDecls, <span class="k">const</span> u32 jobCount, JobCounter** ppCounter)
+{
+	<span class="k">if</span> (!m_isInitialized || !pJobDecls || jobCount == 0)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an initialized job system and at least one job"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Validate all jobs before a push</span>
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; jobCount; ++jobIndex)
+	{
+		<span class="k">const</span> JobDecl&amp; jobDecl = pJobDecls[jobIndex];
+		<span class="k">if</span> (!jobDecl.m_pEntryPoint)
+		{
+			DebugLogError(
+				<span class="s">"{}: Job {} has no entry point"</span>,
+				__FUNCTION__,
+				jobIndex
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+	}
+
+	<span class="c">// Counter from the pool</span>
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (ppCounter)
+	{
+		u32 counterIndex = 0;
+		<span class="k">if</span> (!m_freeCounters.TryPop(counterIndex))
+		{
+			LogError(
+				<span class="s">"{}: Counter pool is empty"</span>,
+				__FUNCTION__
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		pCounter = &amp;m_pCounters[counterIndex];
+		pCounter-&gt;m_value.store(jobCount, std::memory_order_release);
+		*ppCounter = pCounter;
+	}
+
+	<span class="c">// Push to the job queue</span>
+	b8 isFullLogged = <span class="k">false</span>;
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; jobCount; ++jobIndex)
+	{
+		<span class="k">const</span> JobQueueEntry entry
+		{
+			pJobDecls[jobIndex],
+			pCounter
+		};
+
+		<span class="k">while</span> (!m_jobQueue.TryPush(entry))
+		{
+			<span class="c">// Workers that sleep must empty the queue, so wake all of them</span>
+			<span class="k">if</span> (!isFullLogged)
+			{
+				LogWarning(
+					<span class="s">"{}: Job queue is full, spinning"</span>,
+					__FUNCTION__
+				);
+
+				WakeWorkers(m_workerThreadCount);
+				isFullLogged = <span class="k">true</span>;
+			}
+
+			CpuPause();
+		}
+	}
+
+	WakeWorkers(jobCount);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Waits until the counter value is targetValue or less.</span>
+<span class="c">// In a job: the fiber goes on the wait list of the counter, and the worker continues on a different fiber. No thread blocks.</span>
+<span class="c">// The wait list has no limit: it links the fibers through m_pFiberWaiters.</span>
+<span class="c">// On other threads: the thread blocks with std::atomic::wait.</span>
+<span class="c">// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it. You can hold a JobMutex.</span>
+b8 JobSystem::WaitForCounter(JobCounter* pCounter, <span class="k">const</span> u32 targetValue)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		DebugLogError(
+			<span class="s">"{}: Counter is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (pCounter-&gt;GetValue() &lt;= targetValue)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">if</span> (!IsWorkerThread())
+	{
+		<span class="k">return</span> WaitForCounterOnThread(pCounter, targetValue);
+	}
+
+	<span class="c">// Take the next fiber before the lock, so that the lock is short</span>
+	b8 isReadyFiber = <span class="k">false</span>;
+	<span class="k">const</span> u32 nextFiberIndex = AcquireNextFiber(isReadyFiber);
+
+	pCounter-&gt;m_lock.Lock();
+	<span class="k">if</span> (pCounter-&gt;GetValue() &lt;= targetValue)
+	{
+		pCounter-&gt;m_lock.Unlock();
+		ReturnNextFiber(nextFiberIndex, isReadyFiber);
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Add this fiber to the front of the wait list</span>
+	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	<span class="k">const</span> u32 currentFiberIndex	= workerState.m_currentFiberIndex;
+
+	m_pFiberWaiters[currentFiberIndex] = JobWaiter
+	{
+		targetValue,
+		pCounter-&gt;m_firstWaiterFiberIndex
+	};
+
+	pCounter-&gt;m_firstWaiterFiberIndex = currentFiberIndex;
+
+	<span class="c">// The next fiber unlocks the counter. Only then can FinishJob see this fiber and resume it.</span>
+	workerState.m_switchAction		= FiberSwitchAction::UNLOCK_COUNTER;
+	workerState.m_pSwitchCounter	= pCounter;
+
+	SwitchToPoolFiber(nextFiberIndex);
+
+	<span class="c">// Resumed by a worker, possibly a different one: the counter reached the target</span>
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Waits, then gives the counter back to the pool. Only one waiter can free a counter.</span>
+b8 JobSystem::WaitForCounterAndFree(JobCounter*&amp; pCounter, <span class="k">const</span> u32 targetValue)
+{
+	<span class="k">if</span> (!WaitForCounter(pCounter, targetValue))
+	{
+		DebugLogError(
+			<span class="s">"{}: Wait failed, counter is not freed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> FreeCounter(pCounter);
+}
+
+<span class="c">// Gives the counter back to the pool and sets the pointer to nullptr.</span>
+<span class="c">// Fails if the counter value is not 0 or if fibers wait for it.</span>
+<span class="c">// The lock makes sure that the last FinishJob is complete. Then it waits until the threads outside the job system leave their wait.</span>
+<span class="c">// They leave soon, because the value is 0. Free a counter only when no other code can start a wait on it.</span>
+b8 JobSystem::FreeCounter(JobCounter*&amp; pCounter)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	pCounter-&gt;m_lock.Lock();
+	<span class="k">const</span> b8 isIdle = pCounter-&gt;GetValue() == 0 &amp;&amp; pCounter-&gt;m_firstWaiterFiberIndex == invalidFiberIndex;
+	pCounter-&gt;m_lock.Unlock();
+
+	<span class="k">if</span> (!isIdle)
+	{
+		DebugLogError(
+			<span class="s">"{}: Counter is still in use"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">while</span> (pCounter-&gt;m_externalWaiterCount.load() &gt; 0)
+	{
+		CpuPause();
+	}
+
+	<span class="c">// Clear before the push: after the push, a different thread can take the counter</span>
+	<span class="k">const</span> u32 poolIndex = pCounter-&gt;m_poolIndex;
+	pCounter-&gt;Clear();
+	pCounter = <span class="k">nullptr</span>;
+
+	PushToPool(m_freeCounters, poolIndex);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Locks the job mutex. Fast path: one compare-exchange if the mutex is unlocked.</span>
+<span class="c">// In a job: if a different job holds the mutex, the fiber goes to the end of the wait list. The worker continues on a different fiber.</span>
+<span class="c">// UnlockJobMutex() gives the mutex directly to the first fiber on the list. So, when the fiber resumes, it holds the mutex.</span>
+<span class="c">// On other threads: the thread blocks with std::atomic::wait.</span>
+<span class="c">// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it.</span>
+b8 JobSystem::LockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (TryLockJobMutex(pMutex))
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">if</span> (!IsWorkerThread())
+	{
+		<span class="k">return</span> LockJobMutexOnThread(pMutex);
+	}
+
+	<span class="c">// Take the next fiber before the lock, so that the lock is short</span>
+	b8 isReadyFiber = <span class="k">false</span>;
+	<span class="k">const</span> u32 nextFiberIndex = AcquireNextFiber(isReadyFiber);
+
+	pMutex-&gt;m_lock.Lock();
+	<span class="k">if</span> (TryLockJobMutex(pMutex))
+	{
+		pMutex-&gt;m_lock.Unlock();
+		ReturnNextFiber(nextFiberIndex, isReadyFiber);
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Add this fiber to the end of the wait list</span>
+	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	<span class="k">const</span> u32 currentFiberIndex	= workerState.m_currentFiberIndex;
+
+	m_pFiberWaiters[currentFiberIndex] = JobWaiter
+	{
+		0,
+		invalidFiberIndex
+	};
+
+	<span class="k">if</span> (pMutex-&gt;m_lastWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_firstWaiterFiberIndex = currentFiberIndex;
+	}
+	<span class="k">else</span>
+	{
+		m_pFiberWaiters[pMutex-&gt;m_lastWaiterFiberIndex].m_nextFiberIndex = currentFiberIndex;
+	}
+
+	pMutex-&gt;m_lastWaiterFiberIndex = currentFiberIndex;
+
+	<span class="c">// The next fiber unlocks the wait list. Only then can UnlockJobMutex see this fiber and resume it.</span>
+	workerState.m_switchAction		= FiberSwitchAction::UNLOCK_JOB_MUTEX;
+	workerState.m_pSwitchJobMutex	= pMutex;
+
+	SwitchToPoolFiber(nextFiberIndex);
+
+	<span class="c">// Resumed by a worker, possibly a different one: this job holds the mutex</span>
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Locks the job mutex only if it is unlocked. It never waits.</span>
+b8 JobSystem::TryLockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	u32 expectedState = 0;
+
+	<span class="k">return</span> pMutex-&gt;m_lockState.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
+}
+
+<span class="c">// Unlocks the job mutex. Call it only from the job or the thread that holds it.</span>
+<span class="c">// If a fiber waits, the mutex stays locked and goes to that fiber. The fiber goes to the ready queue.</span>
+<span class="c">// The direct hand-off makes sure that a different job cannot take the mutex first. So a fiber does not wait two times.</span>
+<span class="c">// If no fiber waits, the mutex unlocks and the threads outside the job system wake up. A job can still take it before them.</span>
+<span class="c">// The function does not use the mutex after the wait list unlock. The new holder can destroy it then.</span>
+b8 JobSystem::UnlockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	pMutex-&gt;m_lock.Lock();
+
+	<span class="k">if</span> (!pMutex-&gt;IsLocked())
+	{
+		pMutex-&gt;m_lock.Unlock();
+
+		LogError(
+			<span class="s">"{}: Job mutex is not locked"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// No fiber waits: unlock</span>
+	<span class="k">const</span> u32 readyFiberIndex = pMutex-&gt;m_firstWaiterFiberIndex;
+	<span class="k">if</span> (readyFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_lockState.store(0, std::memory_order_release);
+		<span class="k">if</span> (pMutex-&gt;m_externalWaiterCount &gt; 0)
+		{
+			pMutex-&gt;m_lockState.notify_all();
+		}
+
+		pMutex-&gt;m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Hand-off: remove the first fiber. m_lockState stays 1.</span>
+	JobWaiter&amp; waiter						= m_pFiberWaiters[readyFiberIndex];
+	pMutex-&gt;m_firstWaiterFiberIndex			= waiter.m_nextFiberIndex;
+	waiter.m_nextFiberIndex					= invalidFiberIndex;
+	<span class="k">if</span> (pMutex-&gt;m_firstWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_lastWaiterFiberIndex = invalidFiberIndex;
+	}
+
+	pMutex-&gt;m_lock.Unlock();
+
+	<span class="c">// Do not use pMutex after the unlock. The fiber is off the list and fully switched out, so the push is safe here.</span>
+	PushToPool(m_readyFibers, readyFiberIndex);
+	WakeWorkers(1);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+u32 JobSystem::GetWorkerThreadCount() <span class="k">const</span>
+{
+	<span class="k">return</span> m_workerThreadCount;
+}
+
+<span class="c">// Logical core of a worker. For tests and the profiler.</span>
+u32 JobSystem::GetWorkerCoreIndex(<span class="k">const</span> u32 workerIndex) <span class="k">const</span>
+{
+	<span class="k">if</span> (!m_pWorkerStates || workerIndex &gt;= m_workerThreadCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Worker index {} is not valid. Worker count: {}"</span>,
+			__FUNCTION__,
+			workerIndex,
+			m_workerThreadCount
+		);
+
+		<span class="k">return</span> 0;
+	}
+
+	<span class="k">return</span> m_pWorkerStates[workerIndex].m_coreIndex;
+}
+
+<span class="c">// A snapshot of the workers that sleep now. For tests and the profiler.</span>
+u32 JobSystem::GetSleepingWorkerCount() <span class="k">const</span>
+{
+	<span class="k">return</span> m_sleepingWorkerCount.load(std::memory_order_relaxed);
+}
+
+b8 JobSystem::IsWorkerThread() <span class="k">const</span>
+{
+	<span class="k">return</span> GetCurrentWorkerIndex() != invalidWorkerIndex;
+}
+
+<span class="c">// Thread function of each worker. Converts the thread to a fiber, then switches to a pool fiber that runs the worker loop.</span>
+<span class="c">// The loop switches back here when Release() asks the workers to stop.</span>
+<span class="c">// It reports its start to Initialize(). If the conversion fails or no fiber is free, it reports a failure, logs and stops.</span>
+<span class="c">// No job runs before Initialize() returns, so all fibers are free here. A pop failure is a bug.</span>
+<span class="k">void</span> JobSystem::WorkerThreadMain(<span class="k">void</span>* pParam)
+{
+	WorkerState* pWorkerState	= static_cast&lt;WorkerState*&gt;(pParam);
+	JobSystem* pJobSystem		= pWorkerState-&gt;m_pJobSystem;
+
+	SetCurrentWorkerIndex(pWorkerState-&gt;m_workerIndex);
+
+	<span class="k">if</span> (!pWorkerState-&gt;m_pThreadFiber-&gt;ConvertCurrentThread())
+	{
+		LogError(
+			<span class="s">"{}: Worker {} did not start, thread to fiber conversion failed"</span>,
+			__FUNCTION__,
+			pWorkerState-&gt;m_workerIndex
+		);
+
+		SetCurrentWorkerIndex(invalidWorkerIndex);
+		pJobSystem-&gt;ReportWorkerStart(<span class="k">false</span>);
+
+		<span class="k">return</span>;
+	}
+
+	<span class="c">// First loop fiber</span>
+	u32 fiberIndex = invalidFiberIndex;
+	<span class="k">if</span> (!pJobSystem-&gt;m_freeFibers.TryPop(fiberIndex))
+	{
+		LogError(
+			<span class="s">"{}: Worker {} did not start, no free fiber"</span>,
+			__FUNCTION__,
+			pWorkerState-&gt;m_workerIndex
+		);
+
+		<span class="k">if</span> (!pWorkerState-&gt;m_pThreadFiber-&gt;RevertCurrentThread())
+		{
+			LogWarning(
+				<span class="s">"{}: Worker {} fiber to thread conversion failed"</span>,
+				__FUNCTION__,
+				pWorkerState-&gt;m_workerIndex
+			);
+		}
+
+		SetCurrentWorkerIndex(invalidWorkerIndex);
+		pJobSystem-&gt;ReportWorkerStart(<span class="k">false</span>);
+
+		<span class="k">return</span>;
+	}
+
+	pJobSystem-&gt;ReportWorkerStart(<span class="k">true</span>);
+
+	pWorkerState-&gt;m_currentFiberIndex = fiberIndex;
+	<span class="k">if</span> (!pWorkerState-&gt;m_pThreadFiber-&gt;SwitchTo(pJobSystem-&gt;m_ppFibers[fiberIndex]))
+	{
+		LogError(
+			<span class="s">"{}: Worker {} did not start, switch to fiber {} failed"</span>,
+			__FUNCTION__,
+			pWorkerState-&gt;m_workerIndex,
+			fiberIndex
+		);
+
+		pWorkerState-&gt;m_currentFiberIndex = invalidFiberIndex;
+		pJobSystem-&gt;ReleaseFiberToPool(fiberIndex);
+	}
+
+	<span class="c">// The loop stopped</span>
+	<span class="k">if</span> (!pWorkerState-&gt;m_pThreadFiber-&gt;RevertCurrentThread())
+	{
+		LogWarning(
+			<span class="s">"{}: Worker {} fiber to thread conversion failed"</span>,
+			__FUNCTION__,
+			pWorkerState-&gt;m_workerIndex
+		);
+	}
+
+	SetCurrentWorkerIndex(invalidWorkerIndex);
+}
+
+<span class="c">// Start routine of all pool fibers. It never returns.</span>
+<span class="k">void</span> JobSystem::FiberMain(<span class="k">void</span>* pParam)
+{
+	JobSystem* pJobSystem = static_cast&lt;JobSystem*&gt;(pParam);
+	pJobSystem-&gt;RunWorkerLoop();
+}
+
+<span class="c">// Worker loop. Order: the switch action, a ready fiber, then a new job.</span>
+<span class="c">// A fiber can stop in this loop and resume later on a different worker. Because of this, each step reads the worker index again.</span>
+<span class="c">// With no work, the worker spins for workerIdleSpinCount loops, because a new job often comes soon. Then it sleeps.</span>
+<span class="k">void</span> JobSystem::RunWorkerLoop()
+{
+	RunSwitchAction();
+
+	u32 idleSpinCount = 0;
+	<span class="k">while</span> (!m_isQuitRequested.load(std::memory_order_acquire))
+	{
+		<span class="k">if</span> (TryResumeReadyFiber() || TryRunNextJob())
+		{
+			idleSpinCount = 0;
+
+			<span class="k">continue</span>;
+		}
+
+		<span class="k">if</span> (idleSpinCount &lt; workerIdleSpinCount)
+		{
+			++idleSpinCount;
+			CpuPause();
+
+			<span class="k">continue</span>;
+		}
+
+		SleepUntilWork();
+		idleSpinCount = 0;
+	}
+
+	<span class="c">// Stop: go back to the thread fiber of this worker. If not possible, the thread cannot stop and Release() cannot join it.</span>
+	WorkerState&amp; workerState = m_pWorkerStates[GetCurrentWorkerIndex()];
+	<span class="k">if</span> (!m_ppFibers[workerState.m_currentFiberIndex]-&gt;SwitchTo(workerState.m_pThreadFiber))
+	{
+		LogError(
+			<span class="s">"{}: Worker {} cannot switch back to its thread fiber"</span>,
+			__FUNCTION__,
+			workerState.m_workerIndex
+		);
+
+		std::abort();
+	}
+}
+
+<span class="c">// Does the work that the previous fiber left on this worker. The previous fiber is now fully switched out.</span>
+<span class="c">// Only after this point can a different worker resume or reuse that fiber.</span>
+<span class="k">void</span> JobSystem::RunSwitchAction()
+{
+	WorkerState&amp; workerState = m_pWorkerStates[GetCurrentWorkerIndex()];
+
+	<span class="k">switch</span> (workerState.m_switchAction)
+	{
+	<span class="k">case</span> FiberSwitchAction::FREE_FIBER:
+		ReleaseFiberToPool(workerState.m_switchFiberIndex);
+		<span class="k">break</span>;
+	<span class="k">case</span> FiberSwitchAction::UNLOCK_COUNTER:
+		<span class="k">if</span> (!workerState.m_pSwitchCounter)
+		{
+			LogError(
+				<span class="s">"{}: Worker {} has UNLOCK_COUNTER but no counter"</span>,
+				__FUNCTION__,
+				workerState.m_workerIndex
+			);
+
+			<span class="k">break</span>;
+		}
+
+		workerState.m_pSwitchCounter-&gt;m_lock.Unlock();
+		<span class="k">break</span>;
+	<span class="k">case</span> FiberSwitchAction::UNLOCK_JOB_MUTEX:
+		<span class="k">if</span> (!workerState.m_pSwitchJobMutex)
+		{
+			LogError(
+				<span class="s">"{}: Worker {} has UNLOCK_JOB_MUTEX but no job mutex"</span>,
+				__FUNCTION__,
+				workerState.m_workerIndex
+			);
+
+			<span class="k">break</span>;
+		}
+
+		workerState.m_pSwitchJobMutex-&gt;m_lock.Unlock();
+		<span class="k">break</span>;
+	<span class="k">default</span>:
+		<span class="k">break</span>;
+	}
+
+	workerState.m_switchAction		= FiberSwitchAction::NONE;
+	workerState.m_switchFiberIndex	= invalidFiberIndex;
+	workerState.m_pSwitchCounter	= <span class="k">nullptr</span>;
+	workerState.m_pSwitchJobMutex	= <span class="k">nullptr</span>;
+}
+
+<span class="c">// Switches this worker to the pool fiber targetFiberIndex.</span>
+<span class="c">// The code after the switch runs only when a fiber switches back here, possibly on a different worker.</span>
+<span class="c">// Then it does the switch action that the previous fiber left on that worker.</span>
+<span class="c">// If the switch fails, the wait lists and the switch action are not valid. Then the function logs and aborts.</span>
+<span class="k">void</span> JobSystem::SwitchToPoolFiber(<span class="k">const</span> u32 targetFiberIndex)
+{
+	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	Fiber* pCurrentFiber		= m_ppFibers[workerState.m_currentFiberIndex];
+
+	workerState.m_currentFiberIndex = targetFiberIndex;
+	<span class="k">if</span> (!pCurrentFiber-&gt;SwitchTo(m_ppFibers[targetFiberIndex]))
+	{
+		LogError(
+			<span class="s">"{}: Worker {} cannot switch to fiber {}"</span>,
+			__FUNCTION__,
+			workerState.m_workerIndex,
+			targetFiberIndex
+		);
+
+		std::abort();
+	}
+
+	<span class="c">// Resumed. Do not use workerState here: it can be the state of a different worker.</span>
+	RunSwitchAction();
+}
+
+<span class="c">// Resumes a fiber whose counter reached its target. The current fiber goes back to the pool after the switch.</span>
+b8 JobSystem::TryResumeReadyFiber()
+{
+	u32 readyFiberIndex = invalidFiberIndex;
+	<span class="k">if</span> (!m_readyFibers.TryPop(readyFiberIndex))
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	WorkerState&amp; workerState		= m_pWorkerStates[GetCurrentWorkerIndex()];
+	workerState.m_switchAction		= FiberSwitchAction::FREE_FIBER;
+	workerState.m_switchFiberIndex	= workerState.m_currentFiberIndex;
+
+	SwitchToPoolFiber(readyFiberIndex);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Takes the next job and runs it on the current fiber. Then it decrements the counter of the job.</span>
+b8 JobSystem::TryRunNextJob()
+{
+	JobQueueEntry entry{};
+	<span class="k">if</span> (!m_jobQueue.TryPop(entry))
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	entry.m_decl.m_pEntryPoint(<span class="k">this</span>, entry.m_decl.m_pParam);
+	FinishJob(entry.m_pCounter);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Decrements the counter of a finished job. Then it resumes the fibers and threads that wait for the new value.</span>
+<span class="c">// All work on the counter is under its lock, the decrement too. FreeCounter takes the same lock.</span>
+<span class="c">// Because of this, a waiter that sees the new value cannot free and reuse the counter while this function uses it.</span>
+<span class="c">// The wait list is under the counter lock. A waiter adds itself under the same lock, so no wake-up is lost.</span>
+<span class="c">// Cost: O(fibers on the wait list).</span>
+<span class="c">// The decrement and m_externalWaiterCount use seq_cst, so that a blocked thread always sees the change.</span>
+<span class="k">void</span> JobSystem::FinishJob(JobCounter* pCounter)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		<span class="k">return</span>;
+	}
+
+	pCounter-&gt;m_lock.Lock();
+
+	<span class="k">const</span> u32 oldValue = pCounter-&gt;m_value.fetch_sub(1);
+	<span class="k">const</span> u32 newValue = oldValue - 1;
+
+	<span class="c">// More finished jobs than RunJobs counted</span>
+	<span class="k">if</span> (oldValue == 0)
+	{
+		LogError(
+			<span class="s">"{}: Counter {} was already 0"</span>,
+			__FUNCTION__,
+			pCounter-&gt;m_poolIndex
+		);
+	}
+
+	<span class="c">// Fibers on the wait list. pLink points to the link that holds the current fiber.</span>
+	u32 readyFiberCount = 0;
+	u32* pLink = &amp;pCounter-&gt;m_firstWaiterFiberIndex;
+	<span class="k">while</span> (*pLink != invalidFiberIndex)
+	{
+		<span class="k">const</span> u32 fiberIndex	= *pLink;
+		JobWaiter&amp; waiter		= m_pFiberWaiters[fiberIndex];
+		<span class="k">if</span> (newValue &gt; waiter.m_targetValue)
+		{
+			pLink = &amp;waiter.m_nextFiberIndex;
+			<span class="k">continue</span>;
+		}
+
+		<span class="c">// Ready: remove it before the push. After the push, the fiber can resume and use its entry again.</span>
+		*pLink					= waiter.m_nextFiberIndex;
+		waiter.m_nextFiberIndex	= invalidFiberIndex;
+
+		PushToPool(m_readyFibers, fiberIndex);
+		++readyFiberCount;
+	}
+
+	<span class="c">// Threads outside the job system</span>
+	<span class="k">if</span> (pCounter-&gt;m_externalWaiterCount.load() &gt; 0)
+	{
+		pCounter-&gt;m_value.notify_all();
+	}
+
+	pCounter-&gt;m_lock.Unlock();
+
+	<span class="c">// Do not use pCounter after the unlock: a waiter can free it now</span>
+	<span class="k">if</span> (readyFiberCount &gt; 0)
+	{
+		WakeWorkers(readyFiberCount);
+	}
+}
+
+<span class="c">// True if the job queue or the ready queue has an item. A snapshot: other workers can take the item first.</span>
+b8 JobSystem::HasWork() <span class="k">const</span>
+{
+	<span class="k">return</span> !m_readyFibers.IsEmpty() || !m_jobQueue.IsEmpty();
+}
+
+<span class="c">// Sleeps until WakeWorkers() or Release() changes m_wakeEpoch.</span>
+<span class="c">// The worker counts itself as asleep, then checks for work one more time. WakeWorkers() pushes, then reads the count.</span>
+<span class="c">// The two seq_cst fences make sure that at least one side sees the other, so no wake-up is lost.</span>
+<span class="c">// A wake-up with no work for this worker is possible. The worker loop then spins and sleeps again.</span>
+<span class="k">void</span> JobSystem::SleepUntilWork()
+{
+	<span class="k">const</span> u32 wakeEpoch = m_wakeEpoch.load(std::memory_order_acquire);
+	m_sleepingWorkerCount.fetch_add(1, std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">if</span> (!HasWork() &amp;&amp; !m_isQuitRequested.load(std::memory_order_acquire))
+	{
+		m_wakeEpoch.wait(wakeEpoch, std::memory_order_acquire);
+	}
+
+	m_sleepingWorkerCount.fetch_sub(1, std::memory_order_relaxed);
+}
+
+<span class="c">// Wakes up to wakeCount workers that sleep. Call it after a push to the job queue or to the ready queue.</span>
+<span class="c">// Workers that sleep and get no notify stay asleep, also when m_wakeEpoch changed.</span>
+<span class="k">void</span> JobSystem::WakeWorkers(<span class="k">const</span> u32 wakeCount)
+{
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">const</span> u32 sleepingWorkerCount = m_sleepingWorkerCount.load(std::memory_order_relaxed);
+	<span class="k">if</span> (sleepingWorkerCount == 0 || wakeCount == 0)
+	{
+		<span class="k">return</span>;
+	}
+
+	m_wakeEpoch.fetch_add(1, std::memory_order_release);
+	<span class="k">if</span> (wakeCount &gt;= sleepingWorkerCount)
+	{
+		m_wakeEpoch.notify_all();
+
+		<span class="k">return</span>;
+	}
+
+	<span class="k">for</span> (u32 wakeIndex = 0; wakeIndex &lt; wakeCount; ++wakeIndex)
+	{
+		m_wakeEpoch.notify_one();
+	}
+}
+
+<span class="c">// Takes the next fiber for a wait: a free fiber first, then a ready fiber.</span>
+<span class="c">// A ready fiber continues its own job after the switch, and it does the switch action of this worker.</span>
+<span class="c">// If both queues are empty, it logs one time and spins. Jobs on other workers can free or ready a fiber.</span>
+<span class="c">// m_fiberWaitWorkerCount counts only workers that hold no fiber. A worker leaves the count before it pops.</span>
+<span class="c">// If all workers are in the count and both queues stay empty, no job can run again. Then it logs and aborts.</span>
+<span class="c">// Fix: increase the fiber count, or make fewer jobs wait at the same time.</span>
+u32 JobSystem::AcquireNextFiber(b8&amp; isReadyFiber)
+{
+	u32 fiberIndex	= invalidFiberIndex;
+	isReadyFiber	= <span class="k">false</span>;
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (m_freeFibers.TryPop(fiberIndex))
+	{
+		<span class="k">return</span> fiberIndex;
+	}
+
+	m_fiberWaitWorkerCount.fetch_add(1);
+
+	b8 isEmptyLogged		= <span class="k">false</span>;
+	u32 deadlockCheckCount	= 0;
+	<span class="k">while</span> (<span class="k">true</span>)
+	{
+		<span class="k">if</span> (!m_freeFibers.IsEmpty() || !m_readyFibers.IsEmpty())
+		{
+			m_fiberWaitWorkerCount.fetch_sub(1);
+
+			<span class="k">if</span> (m_freeFibers.TryPop(fiberIndex))
+			{
+				<span class="k">return</span> fiberIndex;
+			}
+
+			<span class="k">if</span> (m_readyFibers.TryPop(fiberIndex))
+			{
+				isReadyFiber = <span class="k">true</span>;
+
+				<span class="k">return</span> fiberIndex;
+			}
+
+			<span class="c">// A different worker took the fiber first</span>
+			m_fiberWaitWorkerCount.fetch_add(1);
+			deadlockCheckCount = 0;
+
+			<span class="k">continue</span>;
+		}
+
+		<span class="k">if</span> (!isEmptyLogged)
+		{
+			LogWarning(
+				<span class="s">"{}: Fiber pool is empty, spinning"</span>,
+				__FUNCTION__
+			);
+
+			isEmptyLogged = <span class="k">true</span>;
+		}
+
+		deadlockCheckCount = IsFiberPoolDeadlocked() ? deadlockCheckCount + 1 : 0;
+		<span class="k">if</span> (deadlockCheckCount &gt;= fiberDeadlockConfirmCount)
+		{
+			LogError(
+				<span class="s">"{}: Fiber pool deadlock. All {} workers wait for a fiber, and no fiber is free or ready. Fiber count: {}"</span>,
+				__FUNCTION__,
+				m_workerThreadCount,
+				m_fiberCount
+			);
+
+			std::abort();
+		}
+
+		CpuPause();
+	}
+}
+
+<span class="c">// Gives back a fiber from AcquireNextFiber that the wait did not use.</span>
+<span class="c">// A ready fiber goes back to the ready queue, because its job must continue.</span>
+<span class="k">void</span> JobSystem::ReturnNextFiber(<span class="k">const</span> u32 fiberIndex, <span class="k">const</span> b8 isReadyFiber)
+{
+	<span class="k">if</span> (!isReadyFiber)
+	{
+		ReleaseFiberToPool(fiberIndex);
+
+		<span class="k">return</span>;
+	}
+
+	PushToPool(m_readyFibers, fiberIndex);
+	WakeWorkers(1);
+}
+
+<span class="c">// True if all workers spin in AcquireNextFiber with no fiber, and the free and ready queues are empty.</span>
+<span class="c">// Only a worker outside the count can free or ready a fiber. So, when this is true, it stays true.</span>
+<span class="c">// AcquireNextFiber still asks for fiberDeadlockConfirmCount results in a row.</span>
+b8 JobSystem::IsFiberPoolDeadlocked() <span class="k">const</span>
+{
+	<span class="k">if</span> (m_fiberWaitWorkerCount.load() != m_workerThreadCount)
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">return</span> m_freeFibers.IsEmpty() &amp;&amp; m_readyFibers.IsEmpty();
+}
+
+<span class="c">// Puts the fiber back in the free fiber queue. Fails only if the index is not valid.</span>
+b8 JobSystem::ReleaseFiberToPool(<span class="k">const</span> u32 fiberIndex)
+{
+	<span class="k">if</span> (fiberIndex &gt;= m_fiberCount)
+	{
+		LogError(
+			<span class="s">"{}: Fiber index {} is not valid. Fiber count: {}"</span>,
+			__FUNCTION__,
+			fiberIndex,
+			m_fiberCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	PushToPool(m_freeFibers, fiberIndex);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Pushes an index to a pool queue. A pool queue can hold all its items, so the push cannot fail.</span>
+<span class="c">// A failure means that an index is in the queue two times. Then a fiber or a counter is used two times, so the function logs and aborts.</span>
+<span class="k">void</span> JobSystem::PushToPool(MpmcQueue&lt;u32&gt;&amp; poolQueue, <span class="k">const</span> u32 index)
+{
+	<span class="k">if</span> (!poolQueue.TryPush(index))
+	{
+		LogError(
+			<span class="s">"{}: Pool queue is full at index {}. Capacity: {}"</span>,
+			__FUNCTION__,
+			index,
+			poolQueue.GetCapacity()
+		);
+
+		std::abort();
+	}
+}
+
+<span class="c">// Creates all pool fibers and fills the free fiber queue</span>
+b8 JobSystem::CreateFibers(<span class="k">const</span> u32 fiberCount, <span class="k">const</span> u64 stackSizeInBytes)
+{
+	<span class="k">if</span> (!m_freeFibers.Initialize(m_pAllocator, fiberCount))
+	{
+		LogError(
+			<span class="s">"{}: Free fiber queue creation failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_ppFibers = m_pAllocator-&gt;NewArray&lt;Fiber*&gt;(fiberCount);
+	<span class="k">if</span> (!m_ppFibers)
+	{
+		LogError(
+			<span class="s">"{}: Fiber table allocation for {} fibers failed"</span>,
+			__FUNCTION__,
+			fiberCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_fiberCount = fiberCount;
+
+	<span class="c">// Wait list entries</span>
+	m_pFiberWaiters = m_pAllocator-&gt;NewArray&lt;JobWaiter&gt;(fiberCount);
+	<span class="k">if</span> (!m_pFiberWaiters)
+	{
+		LogError(
+			<span class="s">"{}: Wait list allocation for {} fibers failed"</span>,
+			__FUNCTION__,
+			fiberCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">for</span> (u32 fiberIndex = 0; fiberIndex &lt; fiberCount; ++fiberIndex)
+	{
+		m_pFiberWaiters[fiberIndex] = JobWaiter{ 0, invalidFiberIndex };
+	}
+
+	<span class="k">const</span> FiberCreationDesc fiberDesc
+	{
+		JobSystem::FiberMain,
+		<span class="k">this</span>,
+		stackSizeInBytes
+	};
+
+	<span class="k">for</span> (u32 fiberIndex = 0; fiberIndex &lt; fiberCount; ++fiberIndex)
+	{
+		m_ppFibers[fiberIndex] = m_pAllocator-&gt;NewObject&lt;Fiber&gt;(m_pAllocator);
+		<span class="k">if</span> (!m_ppFibers[fiberIndex])
+		{
+			LogError(
+				<span class="s">"{}: Fiber {} allocation failed"</span>,
+				__FUNCTION__,
+				fiberIndex
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		<span class="k">if</span> (!m_ppFibers[fiberIndex]-&gt;CreateFiberContext(fiberDesc))
+		{
+			LogError(
+				<span class="s">"{}: Fiber {} context creation with a {} byte stack failed"</span>,
+				__FUNCTION__,
+				fiberIndex,
+				stackSizeInBytes
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		PushToPool(m_freeFibers, fiberIndex);
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Creates the counter pool and fills the free queue</span>
+b8 JobSystem::CreateCounters(<span class="k">const</span> u32 counterCount)
+{
+	<span class="k">if</span> (!m_freeCounters.Initialize(m_pAllocator, counterCount))
+	{
+		LogError(
+			<span class="s">"{}: Free counter queue creation failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pCounters = m_pAllocator-&gt;NewArray&lt;JobCounter&gt;(counterCount);
+	<span class="k">if</span> (!m_pCounters)
+	{
+		LogError(
+			<span class="s">"{}: Counter array allocation for {} counters failed"</span>,
+			__FUNCTION__,
+			counterCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_counterCount = counterCount;
+
+	<span class="k">for</span> (u32 counterIndex = 0; counterIndex &lt; counterCount; ++counterIndex)
+	{
+		m_pCounters[counterIndex].m_poolIndex = counterIndex;
+		PushToPool(m_freeCounters, counterIndex);
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Creates the worker states, the thread fibers and the threads. The threads start last, after all allocation.</span>
+<span class="c">// pCoreIndices[0] is the core of the main thread and worker 0. Worker i gets pCoreIndices[i % coreCount].</span>
+b8 JobSystem::StartWorkerThreads(<span class="k">const</span> u32* pCoreIndices, <span class="k">const</span> u32 coreCount)
+{
+	m_pWorkerStates = m_pAllocator-&gt;NewArray&lt;WorkerState&gt;(m_workerThreadCount);
+	<span class="k">if</span> (!m_pWorkerStates)
+	{
+		LogError(
+			<span class="s">"{}: Worker state allocation for {} workers failed"</span>,
+			__FUNCTION__,
+			m_workerThreadCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Objects first, so a failure stops no thread that runs</span>
+	<span class="k">for</span> (u32 workerIndex = 0; workerIndex &lt; m_workerThreadCount; ++workerIndex)
+	{
+		WorkerState&amp; workerState		= m_pWorkerStates[workerIndex];
+		workerState.m_pJobSystem		= <span class="k">this</span>;
+		workerState.m_workerIndex		= workerIndex;
+		workerState.m_coreIndex			= pCoreIndices[workerIndex % coreCount];
+		workerState.m_currentFiberIndex	= invalidFiberIndex;
+		workerState.m_switchFiberIndex	= invalidFiberIndex;
+		workerState.m_pThread			= m_pAllocator-&gt;NewObject&lt;WorkerThread&gt;(m_pAllocator);
+		workerState.m_pThreadFiber		= m_pAllocator-&gt;NewObject&lt;Fiber&gt;(m_pAllocator);
+
+		<span class="k">if</span> (!workerState.m_pThread || !workerState.m_pThreadFiber)
+		{
+			LogError(
+				<span class="s">"{}: Worker {} thread or thread fiber allocation failed"</span>,
+				__FUNCTION__,
+				workerIndex
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+	}
+
+	<span class="c">// Thread start</span>
+	<span class="k">for</span> (u32 workerIndex = 0; workerIndex &lt; m_workerThreadCount; ++workerIndex)
+	{
+		WorkerState&amp; workerState = m_pWorkerStates[workerIndex];
+
+		<span class="k">const</span> WorkerThreadCreationDesc threadDesc
+		{
+			JobSystem::WorkerThreadMain,
+			&amp;workerState,
+			workerState.m_coreIndex,
+			workerIndex
+		};
+
+		<span class="k">if</span> (!workerState.m_pThread-&gt;StartThread(threadDesc))
+		{
+			LogError(
+				<span class="s">"{}: Worker {} thread start failed"</span>,
+				__FUNCTION__,
+				workerIndex
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Blocks the current thread until each started worker reported its start. Returns false if a worker failed.</span>
+b8 JobSystem::WaitForWorkerStart()
+{
+	u32 reportCount = m_startReportCount.load(std::memory_order_acquire);
+	<span class="k">while</span> (reportCount &lt; m_workerThreadCount)
+	{
+		m_startReportCount.wait(reportCount, std::memory_order_acquire);
+		reportCount = m_startReportCount.load(std::memory_order_acquire);
+	}
+
+	<span class="k">return</span> m_startFailCount.load(std::memory_order_acquire) == 0;
+}
+
+<span class="c">// Each worker thread calls it one time, before its first job</span>
+<span class="k">void</span> JobSystem::ReportWorkerStart(<span class="k">const</span> b8 isStarted)
+{
+	<span class="k">if</span> (!isStarted)
+	{
+		m_startFailCount.fetch_add(1, std::memory_order_release);
+	}
+
+	m_startReportCount.fetch_add(1, std::memory_order_release);
+	m_startReportCount.notify_all();
+}
+
+<span class="c">// Blocks a thread outside the job system until the counter value is targetValue or less</span>
+b8 JobSystem::WaitForCounterOnThread(JobCounter* pCounter, <span class="k">const</span> u32 targetValue)
+{
+	pCounter-&gt;m_externalWaiterCount.fetch_add(1);
+
+	u32 value = pCounter-&gt;m_value.load();
+	<span class="k">while</span> (value &gt; targetValue)
+	{
+		pCounter-&gt;m_value.wait(value);
+		value = pCounter-&gt;m_value.load();
+	}
+
+	<span class="c">// Last use of the counter. After it, FreeCounter can free the counter.</span>
+	pCounter-&gt;m_externalWaiterCount.fetch_sub(1);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Blocks a thread outside the job system until it holds the job mutex.</span>
+<span class="c">// The thread counts itself as a waiter under the wait list lock. UnlockJobMutex() reads the count under the same lock, so no wake-up is lost.</span>
+<span class="c">// A job can take the mutex between the wake-up and the next try. Then the thread waits again.</span>
+b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
+{
+	pMutex-&gt;m_lock.Lock();
+	++pMutex-&gt;m_externalWaiterCount;
+
+	<span class="k">while</span> (!TryLockJobMutex(pMutex))
+	{
+		pMutex-&gt;m_lock.Unlock();
+		pMutex-&gt;m_lockState.wait(1, std::memory_order_acquire);
+		pMutex-&gt;m_lock.Lock();
+	}
+
+	--pMutex-&gt;m_externalWaiterCount;
+	pMutex-&gt;m_lock.Unlock();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystemThreadLocal.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+<span class="c">// Worker index of the current thread</span>
+<span class="k">static</span> <span class="k">thread_local</span> u32 currentWorkerIndex = invalidWorkerIndex;
+
+<span class="c">// Reads the TLS slot of the current thread. This file is the only TLS access.</span>
+<span class="c">// A fiber can resume on a different thread. A separate function and MSVC /GT make sure that the compiler reads the slot again.</span>
+u32 GetCurrentWorkerIndex()
+{
+	<span class="k">return</span> currentWorkerIndex;
+}
+
+<span class="k">void</span> SetCurrentWorkerIndex(<span class="k">const</span> u32 workerIndex)
+{
+	currentWorkerIndex = workerIndex;
+}</code></pre></div>
+	</div>
+</section>
+<section id="g6">
+	<div class="wrap">
+		<h2>App and CMake (chapter 13)</h2>
+		<div class="code"><header><span>src/app/appTypes.h (changed)</span><button type="button">Copy</button></header><pre><code><span class="c">// Root state of the app. GetAppState() gives the single static instance.</span>
+<span class="c">// m_pFrameCounter: only SDL_AppIterate and SDL_AppQuit use it, on the main thread.</span>
+<span class="k">struct</span> AppState
+{
+	<span class="c">// Main app memory. Use it for objects that stay alive for a long time, for example systems.</span>
+	CpuHeap m_appHeap;
+
+	<span class="c">// Job system memory. Monotonic, because the job system allocates only in Initialize().</span>
+	CpuHeap m_jobSystemHeap;
+
+	<span class="c">// App objects</span>
+	Window* m_pWindow = <span class="k">nullptr</span>;
+
+	<span class="c">// App main systems</span>
+	JobSystem* m_pJobSystem = <span class="k">nullptr</span>;
+<span class="p">#if defined(FW_SDL3)</span>
+	<span class="c">// TODO : Make own Graphic System</span>
+	SDL_Renderer* m_pRenderer = <span class="k">nullptr</span>;
+<span class="p">#endif	// FW_SDL3</span>
+
+	<span class="c">// Frame job</span>
+	JobCounter* m_pFrameCounter = <span class="k">nullptr</span>;	<span class="c">// counter of the last frame job</span>
+};</code></pre></div>
+		<div class="code"><header><span>src/app/appFrame.h (new)</span><button type="button">Copy</button></header><pre><code><span class="c">// Frame job. It runs all frame work as jobs.</span>
+<span class="c">// Example use: JobDecl frameJobDecl{ UpdateFrameJob, pState, "UpdateFrameJob" };</span>
+<span class="k">void</span> UpdateFrameJob(JobSystem*, <span class="k">void</span>* pParam);</code></pre></div>
+		<div class="code"><header><span>src/app/appFrame.cpp (new)</span><button type="button">Copy</button></header><pre><code><span class="c">// Runs all work of one frame. SDL_AppIterate starts it, and the next SDL_AppIterate waits for it.</span>
+<span class="c">// The parameter is the AppState. Do not use SDL objects here: they belong to the main thread.</span>
+<span class="c">// Each engine system starts its jobs here and waits for its counter. The fiber sleeps while it waits.</span>
+<span class="c">// Each system designs how its data goes between the main thread and this job.</span>
+<span class="k">void</span> UpdateFrameJob(JobSystem*, <span class="k">void</span>*)
+{
+	<span class="c">// TODO : Run the work of the engine systems as jobs</span>
+}</code></pre></div>
+		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppInit (part, after the app heap)</span><button type="button">Copy</button></header><pre><code>	<span class="k">if</span> (!appHeap.AllocateHeap(cpuHeapDesc))
+		<span class="k">return</span> SDL_APP_FAILURE;
+
+	CpuHeapAllocator* pAppAllocator = appHeap.GetAllocator();
+
+	<span class="c">// Job system heap creation</span>
+	CpuHeap&amp; jobSystemHeap = pState-&gt;m_jobSystemHeap;
+
+	CpuHeapCreationDesc jobSystemHeapDesc
+	{
+		defaultJobSystemHeapCapacityInBytes,
+		0,
+		AllocatorType::MONOTONIC
+	};
+
+	<span class="k">if</span> (!jobSystemHeap.AllocateHeap(jobSystemHeapDesc))
+	{
+		LogError(
+			<span class="s">"{}: Job system heap allocation failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> SDL_APP_FAILURE;
+	}
+
+	CpuHeapAllocator* pJobSystemAllocator = jobSystemHeap.GetAllocator();
+
+	<span class="c">// Job system creation, before the window. It locks the main thread to the first available core.</span>
+	JobSystem*&amp; pJobSystem = pState-&gt;m_pJobSystem;
+	JobSystemCreationDesc jobSystemDesc
+	{
+		0,
+		defaultFiberCount, defaultFiberStackSizeInBytes,
+		defaultJobQueueCapacity,
+		defaultJobCounterCount
+	};
+
+	pJobSystem = pJobSystemAllocator-&gt;NewObject&lt;JobSystem&gt;(pJobSystemAllocator);
+	<span class="k">if</span> (!pJobSystem)
+	{
+		LogError(
+			<span class="s">"{}: Job system allocation failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> SDL_APP_FAILURE;
+	}
+
+	<span class="k">if</span> (!pJobSystem-&gt;Initialize(jobSystemDesc))
+	{
+		LogError(
+			<span class="s">"{}: Job system initialization failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> SDL_APP_FAILURE;
+	}
+
+	<span class="c">// App Window creation</span>
+	...</code></pre></div>
+		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppIterate</span><button type="button">Copy</button></header><pre><code><span class="c">// SDL calls this function one time for each frame. The main thread does only SDL work.</span>
+<span class="c">// Order: wait for the last frame job, start the frame job of this frame, then present as now.</span>
+<span class="c">// The frame job runs while the main thread presents and reads SDL events.</span>
+SDL_AppResult SDL_AppIterate(<span class="k">void</span>* pAppState)
+{
+	AppState* pState = static_cast&lt;AppState*&gt;(pAppState);
+	JobSystem* pJobSystem = pState-&gt;m_pJobSystem;
+
+	<span class="c">// Last frame job. The main thread blocks until it ends.</span>
+	<span class="k">if</span> (pState-&gt;m_pFrameCounter &amp;&amp; !pJobSystem-&gt;WaitForCounterAndFree(pState-&gt;m_pFrameCounter, 0))
+	{
+		LogError(
+			<span class="s">"{}: Wait for the last frame job failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> SDL_APP_FAILURE;
+	}
+
+	<span class="c">// Frame job of this frame</span>
+	JobDecl frameJobDecl
+	{
+		UpdateFrameJob, pState,
+		<span class="s">"UpdateFrameJob"</span>
+	};
+
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;frameJobDecl, 1, &amp;pState-&gt;m_pFrameCounter))
+	{
+		LogError(
+			<span class="s">"{}: Frame job start failed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> SDL_APP_FAILURE;
+	}
+
+	<span class="c">// Present: no change</span>
+	<span class="k">auto</span>* pRenderer = pState-&gt;m_pRenderer;
+
+	SDL_SetRenderDrawColor(pRenderer, 30, 30, 30, 255);
+	SDL_RenderClear(pRenderer);
+	SDL_RenderPresent(pRenderer);
+
+	<span class="k">return</span> SDL_APP_CONTINUE;
+}</code></pre></div>
+		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppQuit</span><button type="button">Copy</button></header><pre><code><span class="c">// SDL calls this function one time when the app stops. SDL also calls it after SDL_AppInit fails.</span>
+<span class="c">// Releases in the reverse order: the frame job, the renderer, the engine objects, then the heaps. Each heap deletes its allocator.</span>
+<span class="c">// Each step checks for nullptr, because SDL_AppInit can stop before it completes all steps.</span>
+<span class="k">void</span> SDL_AppQuit(<span class="k">void</span>* pAppState, SDL_AppResult)
+{
+	DebugLog(
+		<span class="s">"{}: Quitting app"</span>,
+		__FUNCTION__
+	);
+
+	AppState* pState = static_cast&lt;AppState*&gt;(pAppState);
+	<span class="k">if</span> (pState)
+	{
+		<span class="c">// Last frame job first, because it reads AppState</span>
+		<span class="k">if</span> (pState-&gt;m_pJobSystem &amp;&amp; pState-&gt;m_pFrameCounter)
+		{
+			<span class="k">if</span> (!pState-&gt;m_pJobSystem-&gt;WaitForCounterAndFree(pState-&gt;m_pFrameCounter, 0))
+			{
+				LogError(
+					<span class="s">"{}: Wait for the last frame job failed"</span>,
+					__FUNCTION__
+				);
+			}
+		}
+
+		<span class="c">// Renderer before window</span>
+		<span class="k">if</span> (pState-&gt;m_pRenderer)
+		{
+			SDL_DestroyRenderer(pState-&gt;m_pRenderer);
+			pState-&gt;m_pRenderer = <span class="k">nullptr</span>;
+		}
+
+		<span class="c">// Engine objects before their heaps, because each heap deletes its allocator</span>
+		CpuHeapAllocator* pAppAllocator = pState-&gt;m_appHeap.GetAllocator();
+		<span class="k">if</span> (pAppAllocator)
+		{
+			pAppAllocator-&gt;DeleteObject(pState-&gt;m_pWindow);
+		}
+
+		<span class="c">// Job system owns OS threads and fibers outside its heap</span>
+		CpuHeapAllocator* pJobSystemAllocator = pState-&gt;m_jobSystemHeap.GetAllocator();
+		<span class="k">if</span> (pJobSystemAllocator)
+		{
+			pJobSystemAllocator-&gt;DeleteObject(pState-&gt;m_pJobSystem);
+		}
+
+		<span class="c">// Root memory last</span>
+		pState-&gt;m_jobSystemHeap.Release();
+		pState-&gt;m_appHeap.Release();
+	}
+
+	SDL_Quit();
+}</code></pre></div>
+		<div class="code"><header><span>CMakeLists.txt, src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># Root CMakeLists.txt, after add_subdirectory(vendor)</span>
+<span class="c"># Fiber-safe TLS: the compiler reads the TLS address again after each call</span>
+add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
+
+<span class="c"># src/CMakeLists.txt: add_executable(...)</span>
+	sync/adaptiveLock.cpp
+	jobSystem/jobSystem.cpp
+	jobSystem/jobSystemThreadLocal.cpp
+	jobSystem/jobCounter.cpp
+	jobSystem/jobMutex.cpp
+	jobSystem/fiber/fiber.cpp
+	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
+	jobSystem/workerThread/workerThread.cpp
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
+	app/appFrame.cpp
+
+<span class="c"># src/CMakeLists.txt: target_sources(...)</span>
+	platformConfig/platformConfigUtils.h
+	sync/syncIncludes.h
+	sync/syncDefines.h
+	sync/adaptiveLock.h
+	dataStruct/dataStructIncludes.h
+	dataStruct/mpmcQueue.h
+	jobSystem/jobSystemIncludes.h
+	jobSystem/jobSystemDefines.h
+	jobSystem/jobSystemTypes.h
+	jobSystem/jobCounter.h
+	jobSystem/jobMutex.h
+	jobSystem/jobSystem.h
+	jobSystem/fiber/fiberIncludes.h
+	jobSystem/fiber/fiberTypes.h
+	jobSystem/fiber/fiber.h
+	jobSystem/fiber/platform/win64/win64FiberImpl.h
+	jobSystem/workerThread/workerThreadIncludes.h
+	jobSystem/workerThread/workerThreadDefines.h
+	jobSystem/workerThread/workerThreadTypes.h
+	jobSystem/workerThread/workerThread.h
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
+	app/appFrame.h
+
+<span class="c"># tests/CMakeLists.txt: add the 9 job system .cpp files above (not app/appFrame.cpp) with the ../src/ prefix, and the tests</span>
+	syncTest.cpp
+	dataStructTest.cpp
+	fiberTest.cpp
+	workerThreadTest.cpp
+	jobSystemTest.cpp</code></pre></div>
+	</div>
+</section>
+<section id="g7">
+	<div class="wrap">
+		<h2>Tests (chapter 14)</h2>
+		<div class="code"><header><span>tests/syncTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+TEST_CASE(<span class="s">"AdaptiveLock TryLock Fails While Locked"</span>, <span class="s">"[sync]"</span>)
+{
+	AdaptiveLock lock;
+
+	REQUIRE(lock.TryLock());
+	REQUIRE(!lock.TryLock());
+
+	lock.Unlock();
+	REQUIRE(lock.TryLock());
+
+	lock.Unlock();
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Protects A Shared Value"</span>, <span class="s">"[sync]"</span>)
+{
+	<span class="k">constexpr</span> u32 threadCount		= 4;
+	<span class="k">constexpr</span> u32 incrementCount	= 100000;
+
+	AdaptiveLock lock;
+	u64 sharedValue = 0;
+
+	std::thread threads[threadCount];
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread = std::thread([&amp;lock, &amp;sharedValue]()
+		{
+			<span class="k">for</span> (u32 incrementIndex = 0; incrementIndex &lt; incrementCount; ++incrementIndex)
+			{
+				lock.Lock();
+				++sharedValue;
+				lock.Unlock();
+			}
+		});
+	}
+
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(sharedValue == static_cast&lt;u64&gt;(threadCount) * incrementCount);
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Waits In The OS While The Holder Keeps It"</span>, <span class="s">"[sync]"</span>)
+{
+	<span class="k">constexpr</span> u32 threadCount = 3;
+
+	AdaptiveLock lock;
+	u32 sharedValue = 0;
+
+	<span class="c">// The main thread holds the lock much longer than the spin</span>
+	lock.Lock();
+
+	std::thread threads[threadCount];
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread = std::thread([&amp;lock, &amp;sharedValue]()
+		{
+			lock.Lock();
+			++sharedValue;
+			lock.Unlock();
+		});
+	}
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+	<span class="c">// State 2: one or more threads wait in the OS</span>
+	REQUIRE(lock.m_state.load() == 2);
+	REQUIRE(sharedValue == 0);
+
+	lock.Unlock();
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(sharedValue == threadCount);
+	REQUIRE(lock.m_state.load() == 0);
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Unlocks On A Different Thread"</span>, <span class="s">"[sync]"</span>)
+{
+	AdaptiveLock lock;
+	lock.Lock();
+
+	std::thread unlockThread([&amp;lock]()
+	{
+		lock.Unlock();
+	});
+
+	unlockThread.join();
+
+	REQUIRE(lock.TryLock());
+	lock.Unlock();
+}</code></pre></div>
+		<div class="code"><header><span>tests/dataStructTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+TEST_CASE(<span class="s">"MpmcQueue Pops In Push Order"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	<span class="c">// Capacity 6: any capacity above 0 is valid. Three laps move the pop index past the end.</span>
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
+
+	<span class="k">for</span> (u32 lapIndex = 0; lapIndex &lt; 3; ++lapIndex)
+	{
+		<span class="k">for</span> (u32 value = 0; value &lt; 6; ++value)
+		{
+			REQUIRE(queue.TryPush(lapIndex * 6 + value));
+		}
+
+		<span class="c">// Full</span>
+		REQUIRE(!queue.TryPush(99));
+		REQUIRE(queue.GetCount() == 6);
+
+		<span class="k">for</span> (u32 value = 0; value &lt; 4; ++value)
+		{
+			u32 poppedValue = 0;
+			REQUIRE(queue.TryPop(poppedValue));
+			REQUIRE(poppedValue == lapIndex * 6 + value);
+		}
+
+		<span class="c">// Two more pushes wrap around the end of the buffer</span>
+		REQUIRE(queue.TryPush(100));
+		REQUIRE(queue.TryPush(101));
+
+		<span class="k">const</span> u32 expectedValues[4]{ lapIndex * 6 + 4, lapIndex * 6 + 5, 100, 101 };
+		<span class="k">for</span> (<span class="k">const</span> u32 expectedValue : expectedValues)
+		{
+			u32 poppedValue = 0;
+			REQUIRE(queue.TryPop(poppedValue));
+			REQUIRE(poppedValue == expectedValue);
+		}
+
+		<span class="c">// Empty</span>
+		u32 poppedValue = 0;
+		REQUIRE(!queue.TryPop(poppedValue));
+		REQUIRE(queue.IsEmpty());
+	}
+
+	REQUIRE(queue.Release());
+}
+
+TEST_CASE(<span class="s">"MpmcQueue Rejects A Bad Initialize"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(!queue.Initialize(<span class="k">nullptr</span>, 8));
+	REQUIRE(!queue.Initialize(heap.GetAllocator(), 0));
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
+	REQUIRE(!queue.Initialize(heap.GetAllocator(), 8));
+
+	REQUIRE(queue.Release());
+}
+
+TEST_CASE(<span class="s">"MpmcQueue Gives Each Value One Time With Many Threads"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	<span class="k">constexpr</span> u32 producerCount		= 4;
+	<span class="k">constexpr</span> u32 consumerCount		= 4;
+	<span class="k">constexpr</span> u32 valuesPerProducer	= 25000;
+	<span class="k">constexpr</span> u32 totalValueCount	= producerCount * valuesPerProducer;
+
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 1024));
+
+	<span class="k">static</span> std::atomic&lt;u32&gt; popCounts[totalValueCount];
+	<span class="k">for</span> (std::atomic&lt;u32&gt;&amp; popCount : popCounts)
+	{
+		popCount.store(0, std::memory_order_relaxed);
+	}
+
+	std::atomic&lt;u32&gt; poppedTotal = 0;
+
+	std::thread producers[producerCount];
+	<span class="k">for</span> (u32 producerIndex = 0; producerIndex &lt; producerCount; ++producerIndex)
+	{
+		producers[producerIndex] = std::thread([&amp;queue, producerIndex]()
+		{
+			<span class="k">for</span> (u32 valueIndex = 0; valueIndex &lt; valuesPerProducer; ++valueIndex)
+			{
+				<span class="k">const</span> u32 value = producerIndex * valuesPerProducer + valueIndex;
+				<span class="k">while</span> (!queue.TryPush(value))
+				{
+					CpuPause();
+				}
+			}
+		});
+	}
+
+	std::thread consumers[consumerCount];
+	<span class="k">for</span> (std::thread&amp; consumer : consumers)
+	{
+		consumer = std::thread([&amp;queue, &amp;poppedTotal]()
+		{
+			<span class="k">while</span> (poppedTotal.load(std::memory_order_relaxed) &lt; totalValueCount)
+			{
+				u32 value = 0;
+				<span class="k">if</span> (queue.TryPop(value))
+				{
+					popCounts[value].fetch_add(1, std::memory_order_relaxed);
+					poppedTotal.fetch_add(1, std::memory_order_relaxed);
+				}
+				<span class="k">else</span>
+				{
+					CpuPause();
+				}
+			}
+		});
+	}
+
+	<span class="k">for</span> (std::thread&amp; producer : producers)
+	{
+		producer.join();
+	}
+
+	<span class="k">for</span> (std::thread&amp; consumer : consumers)
+	{
+		consumer.join();
+	}
+
+	b8 isEachValuePoppedOneTime = <span class="k">true</span>;
+	<span class="k">for</span> (<span class="k">const</span> std::atomic&lt;u32&gt;&amp; popCount : popCounts)
+	{
+		isEachValuePoppedOneTime = isEachValuePoppedOneTime &amp;&amp; popCount.load() == 1;
+	}
+
+	REQUIRE(poppedTotal.load() == totalValueCount);
+	REQUIRE(isEachValuePoppedOneTime);
+	REQUIRE(queue.Release());
+}</code></pre></div>
+		<div class="code"><header><span>tests/cpuHeapFreeListAllocatorTest.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code>namespace
+{
+	<span class="k">struct</span> ArrayElement
+	{
+		u64 m_value;
+
+		ArrayElement() : m_value(7) { ++constructedCount; }
+		~ArrayElement() { ++destructedCount; }
+	};
+}
+
+TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys"</span>, <span class="s">"[memory]"</span>)
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	constructedCount	= 0;
+	destructedCount		= 0;
+
+	<span class="k">const</span> size_t freeBytesBefore = GetFreeList(testHeap).GetFreeBytes();
+
+	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(16);
+	REQUIRE(pArray != <span class="k">nullptr</span>);
+	REQUIRE(testHeap.IsInHeap(pArray));
+	REQUIRE(constructedCount == 16);
+	<span class="k">for</span> (u32 elementIndex = 0; elementIndex &lt; 16; ++elementIndex)
+	{
+		REQUIRE(pArray[elementIndex].m_value == 7);
+	}
+
+	REQUIRE(GetFreeList(testHeap).GetFreeBytes() &lt; freeBytesBefore);
+
+	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 16));
+	REQUIRE(pArray == <span class="k">nullptr</span>);
+	REQUIRE(destructedCount == 16);
+
+	<span class="c">// The block goes back to the free list and merges again</span>
+	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == freeBytesBefore);
+	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
+}
+
+TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts"</span>, <span class="s">"[memory]"</span>)
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+	constructedCount	= 0;
+	destructedCount		= 0;
+
+	<span class="c">// Count 0, and a count that makes count * sizeof(T) overflow</span>
+	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(0) == <span class="k">nullptr</span>);
+	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(SIZE_MAX) == <span class="k">nullptr</span>);
+	REQUIRE(constructedCount == 0);
+
+	<span class="c">// A count of 0 does not free the array</span>
+	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(4);
+	REQUIRE(!pAllocator-&gt;DeleteArray(pArray, 0));
+	REQUIRE(pArray != <span class="k">nullptr</span>);
+	REQUIRE(destructedCount == 0);
+
+	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
+	REQUIRE(destructedCount == 4);
+
+	<span class="c">// A nullptr array is a no-op</span>
+	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
+}</code></pre></div>
+		<div class="code"><header><span>tests/fiberTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+namespace
+{
+	<span class="c">// Data for PingFiberMain</span>
+	<span class="k">struct</span> PingFiberData
+	{
+		Fiber* m_pThreadFiber;
+		Fiber* m_pPingFiber;
+		u32 m_pingCount;
+	};
+
+	<span class="c">// Adds 1 to the count, then switches back to the thread fiber. It never returns.</span>
+	<span class="k">void</span> PingFiberMain(<span class="k">void</span>* pParam)
+	{
+		PingFiberData* pData = static_cast&lt;PingFiberData*&gt;(pParam);
+		<span class="k">for</span> (;;)
+		{
+			++pData-&gt;m_pingCount;
+			pData-&gt;m_pPingFiber-&gt;SwitchTo(pData-&gt;m_pThreadFiber);
+		}
+	}
+}
+
+TEST_CASE(<span class="s">"Fiber Switches To A Fiber And Back"</span>, <span class="s">"[fiber]"</span>)
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+
+	Fiber* pThreadFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
+	Fiber* pPingFiber	= pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
+	REQUIRE(pThreadFiber-&gt;ConvertCurrentThread());
+
+	PingFiberData pingData{ pThreadFiber, pPingFiber, 0 };
+	<span class="k">const</span> FiberCreationDesc fiberDesc
+	{
+		PingFiberMain,
+		&amp;pingData,
+		KB(64)
+	};
+
+	REQUIRE(pPingFiber-&gt;CreateFiberContext(fiberDesc));
+	REQUIRE(pPingFiber-&gt;GetNativeFiberHandle() != <span class="k">nullptr</span>);
+
+	<span class="c">// Each switch runs one loop of PingFiberMain</span>
+	<span class="k">for</span> (u32 switchIndex = 0; switchIndex &lt; 3; ++switchIndex)
+	{
+		REQUIRE(pThreadFiber-&gt;SwitchTo(pPingFiber));
+	}
+
+	REQUIRE(pingData.m_pingCount == 3);
+
+	<span class="c">// Delete the stopped fiber before the thread becomes a normal thread again</span>
+	REQUIRE(pAllocator-&gt;DeleteObject(pPingFiber));
+	REQUIRE(pThreadFiber-&gt;RevertCurrentThread());
+	REQUIRE(pAllocator-&gt;DeleteObject(pThreadFiber));
+}
+
+TEST_CASE(<span class="s">"Fiber Fails Safely"</span>, <span class="s">"[fiber]"</span>)
+{
+	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+
+	Fiber* pFiber = pAllocator-&gt;NewObject&lt;Fiber&gt;(pAllocator);
+	REQUIRE(!pFiber-&gt;CreateFiberContext(FiberCreationDesc{}));
+	REQUIRE(pFiber-&gt;GetNativeFiberHandle() == <span class="k">nullptr</span>);
+	REQUIRE(!pFiber-&gt;SwitchTo(<span class="k">nullptr</span>));
+	REQUIRE(!pFiber-&gt;RevertCurrentThread());
+	REQUIRE(pAllocator-&gt;DeleteObject(pFiber));
+
+	<span class="c">// Without an allocator, the fiber has no impl</span>
+	Fiber* pNoAllocatorFiber = pAllocator-&gt;NewObject&lt;Fiber&gt;(<span class="k">nullptr</span>);
+	REQUIRE(!pNoAllocatorFiber-&gt;ConvertCurrentThread());
+	REQUIRE(pAllocator-&gt;DeleteObject(pNoAllocatorFiber));
+}</code></pre></div>
+		<div class="code"><header><span>tests/workerThreadTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+namespace
+{
+	<span class="c">// Sets the std::atomic&lt;b8&gt; in pParam to true</span>
+	<span class="k">void</span> SetFlagThreadMain(<span class="k">void</span>* pParam)
+	{
+		static_cast&lt;std::atomic&lt;b8&gt;*&gt;(pParam)-&gt;store(<span class="k">true</span>, std::memory_order_release);
+	}
+
+	<span class="c">// Writes the current core to the std::atomic&lt;u32&gt; in pParam</span>
+	<span class="k">void</span> RecordCoreThreadMain(<span class="k">void</span>* pParam)
+	{
+		static_cast&lt;std::atomic&lt;u32&gt;*&gt;(pParam)-&gt;store(WorkerThread::GetCurrentCoreIndex(), std::memory_order_release);
+	}
+}
+
+TEST_CASE(<span class="s">"WorkerThread Runs Its Entry Point And Joins"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	WorkerThread* pThread			= pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+
+	u32 coreIndices[maxCoreCount]{};
+	REQUIRE(WorkerThread::GetAvailableCores(coreIndices, maxCoreCount) &gt; 0);
+
+	std::atomic&lt;b8&gt; isFlagSet{ <span class="k">false</span> };
+	<span class="k">const</span> WorkerThreadCreationDesc threadDesc
+	{
+		SetFlagThreadMain,
+		&amp;isFlagSet,
+		coreIndices[0],
+		0
+	};
+
+	REQUIRE(pThread-&gt;StartThread(threadDesc));
+	REQUIRE(!pThread-&gt;StartThread(threadDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(isFlagSet.load(std::memory_order_acquire));
+
+	<span class="c">// A second join does nothing</span>
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+}
+
+TEST_CASE(<span class="s">"WorkerThread Runs Only On Its Core"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	WorkerThread* pThread			= pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+
+	<span class="c">// The last available core</span>
+	u32 coreIndices[maxCoreCount]{};
+	<span class="k">const</span> u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);
+	REQUIRE(coreCount &gt; 0);
+	<span class="k">const</span> u32 coreIndex = coreIndices[coreCount - 1];
+
+	std::atomic&lt;u32&gt; recordedCoreIndex{ maxCoreCount };
+	<span class="k">const</span> WorkerThreadCreationDesc threadDesc
+	{
+		RecordCoreThreadMain,
+		&amp;recordedCoreIndex,
+		coreIndex,
+		0
+	};
+
+	REQUIRE(pThread-&gt;StartThread(threadDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(recordedCoreIndex.load(std::memory_order_acquire) == coreIndex);
+
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+}
+
+TEST_CASE(<span class="s">"WorkerThread Fails Safely"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+
+	WorkerThread* pThread = pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+	REQUIRE(!pThread-&gt;StartThread(WorkerThreadCreationDesc{}));
+
+	<span class="c">// A core index that is not valid</span>
+	std::atomic&lt;b8&gt; isFlagSet{ <span class="k">false</span> };
+	<span class="k">const</span> WorkerThreadCreationDesc badCoreDesc
+	{
+		SetFlagThreadMain,
+		&amp;isFlagSet,
+		maxCoreCount,
+		0
+	};
+
+	REQUIRE(!pThread-&gt;StartThread(badCoreDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(!isFlagSet.load());
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+
+	<span class="c">// Without an allocator, the thread has no impl</span>
+	WorkerThread* pNoAllocatorThread = pAllocator-&gt;NewObject&lt;WorkerThread&gt;(<span class="k">nullptr</span>);
+	REQUIRE(!pNoAllocatorThread-&gt;StartThread(WorkerThreadCreationDesc{}));
+	REQUIRE(pAllocator-&gt;DeleteObject(pNoAllocatorThread));
+
+	<span class="c">// Core list arguments</span>
+	REQUIRE(WorkerThread::GetAvailableCores(<span class="k">nullptr</span>, maxCoreCount) == 0);
+}</code></pre></div>
+		<div class="code"><header><span>tests/jobSystemTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+<span class="p">#pragma region TEST_JOBS</span>
+<span class="c">// Adds 1 to the std::atomic&lt;u32&gt; in pParam</span>
+<span class="k">void</span> IncrementJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	std::atomic&lt;u32&gt;* pCount = static_cast&lt;std::atomic&lt;u32&gt;*&gt;(pParam);
+	pCount-&gt;fetch_add(1, std::memory_order_relaxed);
+}
+
+<span class="c">// Parent job: kicks childJobCount children and waits inside the job</span>
+<span class="k">struct</span> ParentJobData
+{
+	std::atomic&lt;u32&gt;* m_pChildCount;
+	u32 m_childJobCount;
+	b8 m_isWaitSuccessful;
+};
+
+<span class="k">void</span> ParentJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	ParentJobData* pData = static_cast&lt;ParentJobData*&gt;(pParam);
+
+	JobDecl childDecls[64]{};
+	<span class="k">for</span> (u32 childIndex = 0; childIndex &lt; pData-&gt;m_childJobCount; ++childIndex)
+	{
+		childDecls[childIndex].m_pEntryPoint	= IncrementJob;
+		childDecls[childIndex].m_pParam			= pData-&gt;m_pChildCount;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	pJobSystem-&gt;RunJobs(childDecls, pData-&gt;m_childJobCount, &amp;pCounter);
+
+	<span class="c">// The fiber sleeps here. It can resume on a different worker.</span>
+	pData-&gt;m_isWaitSuccessful = pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0) &amp;&amp; pData-&gt;m_pChildCount-&gt;load() &gt;= pData-&gt;m_childJobCount;
+}
+
+<span class="c">// Gate job data: the job sets m_isEntered, then spins until m_isOpen is true</span>
+<span class="k">struct</span> GateJobData
+{
+	std::atomic&lt;b8&gt; m_isEntered;
+	std::atomic&lt;b8&gt; m_isOpen;
+};
+
+<span class="c">// Keeps the only worker busy until the test opens the gate</span>
+<span class="k">void</span> GateJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	GateJobData* pData = static_cast&lt;GateJobData*&gt;(pParam);
+	pData-&gt;m_isEntered.store(<span class="k">true</span>, std::memory_order_release);
+
+	<span class="k">while</span> (!pData-&gt;m_isOpen.load(std::memory_order_acquire))
+	{
+		CpuPause();
+	}
+}
+
+<span class="c">// Writes its job id into the next slot of the order record</span>
+<span class="k">constexpr</span> u32 orderJobCount = 8;
+
+<span class="k">struct</span> OrderRecord
+{
+	std::atomic&lt;u32&gt; m_nextSlot;
+	u32 m_order[orderJobCount];
+};
+
+<span class="k">struct</span> OrderJobData
+{
+	OrderRecord* m_pRecord;
+	u32 m_jobId;
+};
+
+<span class="k">void</span> RecordOrderJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	OrderJobData* pData = static_cast&lt;OrderJobData*&gt;(pParam);
+	<span class="k">const</span> u32 slot = pData-&gt;m_pRecord-&gt;m_nextSlot.fetch_add(1);
+	pData-&gt;m_pRecord-&gt;m_order[slot] = pData-&gt;m_jobId;
+}
+
+<span class="c">// Uses 64 KiB of stack: half of the default fiber stack</span>
+<span class="k">void</span> LargeStackJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	<span class="k">volatile</span> u8 stackData[KB(64)];
+	<span class="k">for</span> (u64 byteIndex = 0; byteIndex &lt; <span class="k">sizeof</span>(stackData); byteIndex += KB(4))
+	{
+		stackData[byteIndex] = static_cast&lt;u8&gt;(byteIndex);
+	}
+
+	IncrementJob(<span class="k">nullptr</span>, pParam);
+}
+<span class="c">// Frame job: kicks frameChildJobCount children, waits inside the job, then counts the frame</span>
+<span class="k">constexpr</span> u32 frameChildJobCount = 16;
+
+<span class="k">struct</span> FrameJobData
+{
+	std::atomic&lt;u32&gt; m_childCount;
+	u64 m_frameIndex;
+	b8 m_isEveryWaitSuccessful;
+};
+
+<span class="k">void</span> UpdateTestFrameJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	FrameJobData* pData = static_cast&lt;FrameJobData*&gt;(pParam);
+
+	JobDecl childDecls[frameChildJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; childDecl : childDecls)
+	{
+		childDecl.m_pEntryPoint	= IncrementJob;
+		childDecl.m_pParam		= &amp;pData-&gt;m_childCount;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">const</span> b8 isWaitSuccessful = pJobSystem-&gt;RunJobs(childDecls, frameChildJobCount, &amp;pCounter) &amp;&amp; pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0);
+	<span class="k">if</span> (!isWaitSuccessful || pData-&gt;m_childCount.load() != (pData-&gt;m_frameIndex + 1) * frameChildJobCount)
+	{
+		pData-&gt;m_isEveryWaitSuccessful = <span class="k">false</span>;
+	}
+
+	++pData-&gt;m_frameIndex;
+}
+<span class="c">// Data hand-off: the main thread writes the frame data before RunJobs. The frame job writes only its own output buffer.</span>
+<span class="k">constexpr</span> u32 handOffBufferCount	= 2;
+<span class="k">constexpr</span> u32 handOffChildJobCount	= 8;
+<span class="k">constexpr</span> u32 handOffWritePattern	= 7;
+
+<span class="k">struct</span> TestHandOffIn
+{
+	u64 m_inFrameIndex;
+	u64 m_writeCount;
+};
+
+<span class="k">struct</span> TestHandOffOut
+{
+	u64 m_frameIndex;
+	u64 m_inFrameIndex;
+	u64 m_writeCount;
+};
+
+<span class="k">struct</span> TestHandOffState
+{
+	TestHandOffIn m_pendingIn;
+	TestHandOffIn m_frameIn;
+	TestHandOffOut m_frameOut[handOffBufferCount];
+	u64 m_frameCount;
+	std::atomic&lt;u32&gt; m_badInCount;
+};
+
+<span class="c">// Child job: reads the frame data only</span>
+<span class="k">void</span> ReadHandOffInJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	TestHandOffState* pState = static_cast&lt;TestHandOffState*&gt;(pParam);
+
+	<span class="k">if</span> (pState-&gt;m_frameIn.m_inFrameIndex != pState-&gt;m_frameCount - 1)
+	{
+		pState-&gt;m_badInCount.fetch_add(1);
+	}
+}
+
+<span class="c">// Frame job: reads m_frameIn and m_frameCount, writes only its own output buffer</span>
+<span class="k">void</span> UpdateHandOffFrameJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	TestHandOffState* pState = static_cast&lt;TestHandOffState*&gt;(pParam);
+	<span class="k">const</span> u64 frameIndex = pState-&gt;m_frameCount - 1;
+
+	JobDecl childDecls[handOffChildJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; childDecl : childDecls)
+	{
+		childDecl.m_pEntryPoint	= ReadHandOffInJob;
+		childDecl.m_pParam		= pState;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(childDecls, handOffChildJobCount, &amp;pCounter) || !pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+	{
+		pState-&gt;m_badInCount.fetch_add(1);
+	}
+
+	TestHandOffOut&amp; frameOut = pState-&gt;m_frameOut[frameIndex % handOffBufferCount];
+
+	frameOut.m_frameIndex	= frameIndex;
+	frameOut.m_inFrameIndex	= pState-&gt;m_frameIn.m_inFrameIndex;
+	frameOut.m_writeCount	= pState-&gt;m_frameIn.m_writeCount;
+}
+<span class="c">// Empty fiber pool: two jobs wait for a gate job, then a third job waits with no free fiber</span>
+<span class="k">struct</span> EmptyPoolData
+{
+	JobCounter* m_pGateCounter;
+	std::atomic&lt;b8&gt; m_isGateRunning;
+	std::atomic&lt;b8&gt; m_isGateOpen;
+	std::atomic&lt;b8&gt; m_isChildOpen;
+	std::atomic&lt;u32&gt; m_failCount;
+};
+
+<span class="k">void</span> SpinUntilGateOpenJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	EmptyPoolData* pData = static_cast&lt;EmptyPoolData*&gt;(pParam);
+
+	pData-&gt;m_isGateRunning.store(<span class="k">true</span>);
+	<span class="k">while</span> (!pData-&gt;m_isGateOpen.load())
+	{
+		CpuPause();
+	}
+}
+
+<span class="k">void</span> WaitForGateCounterJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	EmptyPoolData* pData = static_cast&lt;EmptyPoolData*&gt;(pParam);
+
+	<span class="k">if</span> (!pJobSystem-&gt;WaitForCounter(pData-&gt;m_pGateCounter, 0))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+}
+
+<span class="k">void</span> SpinUntilChildOpenJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	EmptyPoolData* pData = static_cast&lt;EmptyPoolData*&gt;(pParam);
+
+	<span class="k">while</span> (!pData-&gt;m_isChildOpen.load())
+	{
+		CpuPause();
+	}
+}
+
+<span class="k">void</span> WaitForSpinChildJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	EmptyPoolData* pData = static_cast&lt;EmptyPoolData*&gt;(pParam);
+
+	JobDecl childDecl
+	{
+		SpinUntilChildOpenJob, pData
+	};
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;childDecl, 1, &amp;pCounter) || !pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+}
+
+<span class="c">// Polls isDone every 1 ms, for up to 2 s.</span>
+<span class="c">// Example use: REQUIRE(WaitUntil([&amp;]() { return isRunning.load(); }));</span>
+<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
+	<span class="k">requires</span> std::invocable&lt;<span class="k">const</span> T&amp;&gt;
+b8 WaitUntil(<span class="k">const</span> T&amp; isDone)
+{
+	<span class="k">for</span> (u32 tryIndex = 0; tryIndex &lt; 2000; ++tryIndex)
+	{
+		<span class="k">if</span> (isDone())
+		{
+			<span class="k">return</span> <span class="k">true</span>;
+		}
+
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+
+	<span class="k">return</span> <span class="k">false</span>;
+}
+<span class="c">// Long wait list: jobs wait for one counter with two targets</span>
+<span class="k">constexpr</span> u32 longListWaitJobCount = 64;	<span class="c">// half wait for 1, half wait for 0</span>
+
+<span class="k">struct</span> LongListData
+{
+	JobCounter* m_pGateCounter;
+	std::atomic&lt;u32&gt; m_runningGateCount;
+	std::atomic&lt;b8&gt; m_isGateOpen[2];
+	std::atomic&lt;u32&gt; m_resumedCount[2];	<span class="c">// index is the target value</span>
+	std::atomic&lt;u32&gt; m_failCount;
+};
+
+<span class="k">struct</span> LongListGateParam
+{
+	LongListData* m_pData;
+	u32 m_gateIndex;
+};
+
+<span class="k">struct</span> LongListWaitParam
+{
+	LongListData* m_pData;
+	u32 m_targetValue;
+};
+
+<span class="k">void</span> SpinUntilListGateOpenJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	LongListGateParam* pGateParam = static_cast&lt;LongListGateParam*&gt;(pParam);
+
+	pGateParam-&gt;m_pData-&gt;m_runningGateCount.fetch_add(1);
+	<span class="k">while</span> (!pGateParam-&gt;m_pData-&gt;m_isGateOpen[pGateParam-&gt;m_gateIndex].load())
+	{
+		CpuPause();
+	}
+}
+
+<span class="k">void</span> WaitForListGateJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	LongListWaitParam* pWaitParam	= static_cast&lt;LongListWaitParam*&gt;(pParam);
+	LongListData* pData				= pWaitParam-&gt;m_pData;
+
+	<span class="k">if</span> (!pJobSystem-&gt;WaitForCounter(pData-&gt;m_pGateCounter, pWaitParam-&gt;m_targetValue))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+
+	pData-&gt;m_resumedCount[pWaitParam-&gt;m_targetValue].fetch_add(1);
+}
+
+<span class="c">// Counts the fibers on the wait list of pCounter, under its lock</span>
+u32 CountWaitingFibers(JobSystem* pJobSystem, JobCounter* pCounter)
+{
+	u32 waiterCount = 0;
+
+	pCounter-&gt;m_lock.Lock();
+	<span class="k">for</span> (u32 fiberIndex = pCounter-&gt;m_firstWaiterFiberIndex; fiberIndex != invalidFiberIndex; fiberIndex = pJobSystem-&gt;m_pFiberWaiters[fiberIndex].m_nextFiberIndex)
+	{
+		++waiterCount;
+	}
+	pCounter-&gt;m_lock.Unlock();
+
+	<span class="k">return</span> waiterCount;
+}
+<span class="c">// Worker index check: each worker index must belong to one thread, also after waits</span>
+<span class="k">constexpr</span> u32 workerIndexJobCount		= 96;	<span class="c">// below the spare fiber count</span>
+<span class="k">constexpr</span> u32 workerIndexWaitCount		= 16;
+<span class="k">constexpr</span> u32 workerIndexMaxWorkerCount	= 64;
+
+<span class="k">struct</span> WorkerIndexData
+{
+	AdaptiveLock m_lock;
+	std::thread::id m_threadIds[workerIndexMaxWorkerCount];
+	std::atomic&lt;u32&gt; m_checkCount;
+	std::atomic&lt;u32&gt; m_failCount;
+};
+
+<span class="c">// Records the thread of the worker index. Fails if a different thread used the same index before.</span>
+<span class="k">void</span> CheckWorkerIndex(WorkerIndexData* pData)
+{
+	<span class="k">const</span> u32 workerIndex				= GetCurrentWorkerIndex();
+	<span class="k">const</span> std::thread::id threadId		= std::this_thread::get_id();
+	<span class="k">if</span> (workerIndex &gt;= workerIndexMaxWorkerCount)
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+
+		<span class="k">return</span>;
+	}
+
+	pData-&gt;m_lock.Lock();
+	std::thread::id&amp; knownThreadId = pData-&gt;m_threadIds[workerIndex];
+	<span class="k">if</span> (knownThreadId == std::thread::id{})
+	{
+		knownThreadId = threadId;
+	}
+	<span class="k">else</span> <span class="k">if</span> (knownThreadId != threadId)
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+	pData-&gt;m_lock.Unlock();
+
+	pData-&gt;m_checkCount.fetch_add(1);
+}
+
+<span class="k">void</span> EmptyWorkerIndexChildJob(JobSystem*, <span class="k">void</span>*)
+{
+}
+
+<span class="c">// Checks the worker index before and after each wait. The job can resume on a different worker.</span>
+<span class="k">void</span> CheckWorkerIndexAcrossWaitsJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	WorkerIndexData* pData = static_cast&lt;WorkerIndexData*&gt;(pParam);
+
+	CheckWorkerIndex(pData);
+	<span class="k">for</span> (u32 waitIndex = 0; waitIndex &lt; workerIndexWaitCount; ++waitIndex)
+	{
+		JobDecl childDecl
+		{
+			EmptyWorkerIndexChildJob, <span class="k">nullptr</span>
+		};
+
+		JobCounter* pCounter = <span class="k">nullptr</span>;
+		<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;childDecl, 1, &amp;pCounter) || !pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+		{
+			pData-&gt;m_failCount.fetch_add(1);
+		}
+
+		CheckWorkerIndex(pData);
+	}
+}
+<span class="c">// Core check: each worker must run on its own core, also after a wait</span>
+<span class="k">constexpr</span> u32 coreCheckJobCount = 32;	<span class="c">// below the spare fiber count with 64 workers</span>
+
+<span class="k">struct</span> CoreCheckData
+{
+	std::atomic&lt;u32&gt; m_checkCount;
+	std::atomic&lt;u32&gt; m_failCount;
+};
+
+<span class="c">// Counts a failure if the current thread is not a worker, or if it does not run on the core of its worker</span>
+<span class="k">void</span> CheckWorkerCore(JobSystem* pJobSystem, CoreCheckData* pData)
+{
+	<span class="k">const</span> u32 workerIndex = GetCurrentWorkerIndex();
+	<span class="k">if</span> (workerIndex == invalidWorkerIndex || WorkerThread::GetCurrentCoreIndex() != pJobSystem-&gt;GetWorkerCoreIndex(workerIndex))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+
+	pData-&gt;m_checkCount.fetch_add(1);
+}
+
+<span class="c">// Checks the core before and after a wait. The job can resume on a different worker.</span>
+<span class="k">void</span> CheckWorkerCoreJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	CoreCheckData* pData = static_cast&lt;CoreCheckData*&gt;(pParam);
+	CheckWorkerCore(pJobSystem, pData);
+
+	JobDecl childDecl
+	{
+		EmptyWorkerIndexChildJob, <span class="k">nullptr</span>
+	};
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;childDecl, 1, &amp;pCounter) || !pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+
+	CheckWorkerCore(pJobSystem, pData);
+}
+<span class="p">#pragma endregion	// TEST_JOBS</span>
+
+TEST_CASE(<span class="s">"Job System Runs Jobs From Main Thread"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	std::atomic&lt;u32&gt; count{ 0 };
+	JobDecl jobDecls[256]{};
+	<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+	{
+		jobDecl.m_pEntryPoint	= IncrementJob;
+		jobDecl.m_pParam		= &amp;count;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, 256, &amp;pCounter));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+	REQUIRE(count.load() == 256);
+	REQUIRE(pCounter == <span class="k">nullptr</span>);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Waits Inside Jobs"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	<span class="c">// 32 parents x 64 children, all parents wait at the same time</span>
+	<span class="k">constexpr</span> u32 parentCount = 32;
+	std::atomic&lt;u32&gt; childCounts[parentCount]{};
+	ParentJobData parentData[parentCount]{};
+	JobDecl parentDecls[parentCount]{};
+	<span class="k">for</span> (u32 parentIndex = 0; parentIndex &lt; parentCount; ++parentIndex)
+	{
+		parentData[parentIndex]					= ParentJobData{ &amp;childCounts[parentIndex], 64, <span class="k">false</span> };
+		parentDecls[parentIndex].m_pEntryPoint	= ParentJob;
+		parentDecls[parentIndex].m_pParam		= &amp;parentData[parentIndex];
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(parentDecls, parentCount, &amp;pCounter));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+
+	<span class="k">for</span> (u32 parentIndex = 0; parentIndex &lt; parentCount; ++parentIndex)
+	{
+		REQUIRE(parentData[parentIndex].m_isWaitSuccessful);
+		REQUIRE(childCounts[parentIndex].load() == 64);
+	}
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Runs Jobs In Push Order On One Worker"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 1 }));
+
+	<span class="c">// The gate keeps the only worker busy while the main thread pushes the jobs</span>
+	GateJobData gateData{};
+	JobDecl gateDecl{ GateJob, &amp;gateData };
+	JobCounter* pGateCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;gateDecl, 1, &amp;pGateCounter));
+
+	<span class="k">while</span> (!gateData.m_isEntered.load(std::memory_order_acquire))
+	{
+		CpuPause();
+	}
+
+	<span class="c">// Two RunJobs calls: the job queue is one FIFO queue</span>
+	OrderRecord record{};
+	OrderJobData orderData[orderJobCount]{};
+	JobDecl orderDecls[orderJobCount]{};
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; orderJobCount; ++jobIndex)
+	{
+		orderData[jobIndex]					= OrderJobData{ &amp;record, jobIndex };
+		orderDecls[jobIndex].m_pEntryPoint	= RecordOrderJob;
+		orderDecls[jobIndex].m_pParam		= &amp;orderData[jobIndex];
+	}
+
+	JobCounter* pOrderCounters[2]{};
+	REQUIRE(pJobSystem-&gt;RunJobs(orderDecls, orderJobCount / 2, &amp;pOrderCounters[0]));
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;orderDecls[orderJobCount / 2], orderJobCount / 2, &amp;pOrderCounters[1]));
+
+	gateData.m_isOpen.store(<span class="k">true</span>, std::memory_order_release);
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pGateCounter, 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pOrderCounters[0], 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pOrderCounters[1], 0));
+
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; orderJobCount; ++jobIndex)
+	{
+		REQUIRE(record.m_order[jobIndex] == jobIndex);
+	}
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Runs Jobs That Use Half The Fiber Stack"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 2 }));
+
+	std::atomic&lt;u32&gt; count{ 0 };
+	JobDecl jobDecls[16]{};
+	<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+	{
+		jobDecl.m_pEntryPoint	= LargeStackJob;
+		jobDecl.m_pParam		= &amp;count;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, 16, &amp;pCounter));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+	REQUIRE(count.load() == 16);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Fails When The Counter Pool Is Empty"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+
+	JobSystemCreationDesc jobSystemDesc{ 2 };
+	jobSystemDesc.m_jobCounterCount = 2;
+	REQUIRE(pJobSystem-&gt;Initialize(jobSystemDesc));
+
+	std::atomic&lt;u32&gt; count{ 0 };
+	JobDecl jobDecl{ IncrementJob, &amp;count };
+	JobCounter* pCounters[3]{};
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;jobDecl, 1, &amp;pCounters[0]));
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;jobDecl, 1, &amp;pCounters[1]));
+	REQUIRE_FALSE(pJobSystem-&gt;RunJobs(&amp;jobDecl, 1, &amp;pCounters[2]));
+
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounters[0], 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounters[1], 0));
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;jobDecl, 1, &amp;pCounters[2]));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounters[2], 0));
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Stress Waits"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{}));
+
+	<span class="c">// 200 rounds of 32 parents that wait</span>
+	<span class="k">for</span> (u32 roundIndex = 0; roundIndex &lt; 200; ++roundIndex)
+	{
+		<span class="k">constexpr</span> u32 parentCount = 32;
+		std::atomic&lt;u32&gt; childCounts[parentCount]{};
+		ParentJobData parentData[parentCount]{};
+		JobDecl parentDecls[parentCount]{};
+		<span class="k">for</span> (u32 parentIndex = 0; parentIndex &lt; parentCount; ++parentIndex)
+		{
+			parentData[parentIndex]					= ParentJobData{ &amp;childCounts[parentIndex], 16, <span class="k">false</span> };
+			parentDecls[parentIndex].m_pEntryPoint	= ParentJob;
+			parentDecls[parentIndex].m_pParam		= &amp;parentData[parentIndex];
+		}
+
+		JobCounter* pCounter = <span class="k">nullptr</span>;
+		REQUIRE(pJobSystem-&gt;RunJobs(parentDecls, parentCount, &amp;pCounter));
+		REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+
+		<span class="k">for</span> (u32 parentIndex = 0; parentIndex &lt; parentCount; ++parentIndex)
+		{
+			REQUIRE(parentData[parentIndex].m_isWaitSuccessful);
+		}
+	}
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Workers Sleep When Idle And Wake For New Jobs"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 2 }));
+
+	<span class="c">// Waits up to 2 seconds until all workers sleep</span>
+	<span class="k">const</span> <span class="k">auto</span> areAllWorkersAsleep = [pJobSystem]()
+	{
+		<span class="k">for</span> (u32 tryIndex = 0; tryIndex &lt; 2000; ++tryIndex)
+		{
+			<span class="k">if</span> (pJobSystem-&gt;GetSleepingWorkerCount() == pJobSystem-&gt;GetWorkerThreadCount())
+			{
+				<span class="k">return</span> <span class="k">true</span>;
+			}
+
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+
+		<span class="k">return</span> <span class="k">false</span>;
+	};
+
+	REQUIRE(areAllWorkersAsleep());
+
+	<span class="k">for</span> (u32 roundIndex = 0; roundIndex &lt; 3; ++roundIndex)
+	{
+		std::atomic&lt;u32&gt; count{ 0 };
+		JobDecl jobDecls[64]{};
+		<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+		{
+			jobDecl.m_pEntryPoint	= IncrementJob;
+			jobDecl.m_pParam		= &amp;count;
+		}
+
+		JobCounter* pCounter = <span class="k">nullptr</span>;
+		REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, 64, &amp;pCounter));
+		REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+		REQUIRE(count.load() == 64);
+		REQUIRE(areAllWorkersAsleep());
+	}
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Fits In Its Default Heap"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem != <span class="k">nullptr</span>);
+
+	<span class="c">// 32 workers is more than most PCs need. All other values are the defaults.</span>
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 32 }));
+	REQUIRE(testHeap.IsInHeap(pJobSystem));
+
+	<span class="c">// Heap use: the next allocation starts after all job system memory</span>
+	u8* pProbe = pAllocator-&gt;NewObject&lt;u8&gt;();
+	REQUIRE(testHeap.IsInHeap(pProbe));
+	Log(
+		<span class="s">"{}: Job system heap use with 32 workers: {} KiB"</span>,
+		__FUNCTION__,
+		(pProbe - reinterpret_cast&lt;<span class="k">const</span> u8*&gt;(testHeap.m_cpuHeap.GetBasePointer())) / KB(1)
+	);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Runs One Frame Job For Each Frame From A Non-Worker Thread"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	FrameJobData frameData{};
+	frameData.m_isEveryWaitSuccessful = <span class="k">true</span>;
+
+	<span class="c">// Same steps as SDL_AppIterate: wait for the last frame job, then start the next one</span>
+	<span class="k">constexpr</span> u32 frameCount = 200;
+	JobCounter* pFrameCounter = <span class="k">nullptr</span>;
+	<span class="k">for</span> (u32 frameIndex = 0; frameIndex &lt; frameCount; ++frameIndex)
+	{
+		<span class="k">if</span> (pFrameCounter)
+		{
+			REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pFrameCounter, 0));
+			REQUIRE(frameData.m_frameIndex == frameIndex);
+		}
+
+		JobDecl frameJobDecl
+		{
+			UpdateTestFrameJob, &amp;frameData,
+			<span class="s">"UpdateTestFrameJob"</span>
+		};
+
+		REQUIRE(pJobSystem-&gt;RunJobs(&amp;frameJobDecl, 1, &amp;pFrameCounter));
+	}
+
+	<span class="c">// End of the loop: wait for the last frame job</span>
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pFrameCounter, 0));
+	REQUIRE(frameData.m_frameIndex == frameCount);
+	REQUIRE(frameData.m_childCount.load() == frameCount * frameChildJobCount);
+	REQUIRE(frameData.m_isEveryWaitSuccessful);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Gives Data To Each Frame Job And Its Output Back To The Main Thread"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	TestHandOffState frameState{};
+
+	<span class="c">// Main loop: wait for the last frame job, copy the data, start the next frame job</span>
+	<span class="k">constexpr</span> u32 frameCount = 200;
+	JobCounter* pFrameCounter = <span class="k">nullptr</span>;
+	<span class="k">for</span> (u32 frameIndex = 0; frameIndex &lt; frameCount; ++frameIndex)
+	{
+		<span class="k">if</span> (pFrameCounter)
+		{
+			REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pFrameCounter, 0));
+		}
+
+		<span class="k">const</span> b8 isFrameDone		= frameState.m_frameCount &gt; 0;
+		<span class="k">const</span> u64 doneFrameIndex	= isFrameDone ? frameState.m_frameCount - 1 : 0;
+
+		<span class="c">// Copy of the pending data, then reset of its write count</span>
+		frameState.m_pendingIn.m_inFrameIndex	= frameIndex;
+		frameState.m_frameIn						= frameState.m_pendingIn;
+		frameState.m_pendingIn.m_writeCount		= 0;
+
+		++frameState.m_frameCount;
+
+		JobDecl frameJobDecl
+		{
+			UpdateHandOffFrameJob, &amp;frameState,
+			<span class="s">"UpdateHandOffFrameJob"</span>
+		};
+
+		REQUIRE(pJobSystem-&gt;RunJobs(&amp;frameJobDecl, 1, &amp;pFrameCounter));
+
+		<span class="c">// The main thread writes new data while the frame job runs</span>
+		<span class="k">for</span> (u32 writeIndex = 0; writeIndex &lt; frameIndex % handOffWritePattern; ++writeIndex)
+		{
+			++frameState.m_pendingIn.m_writeCount;
+		}
+
+		<span class="c">// Output of the done frame, read while the next frame job runs</span>
+		<span class="k">if</span> (isFrameDone)
+		{
+			<span class="k">const</span> TestHandOffOut&amp; frameOut		= frameState.m_frameOut[doneFrameIndex % handOffBufferCount];
+			<span class="k">const</span> u64 expectedWriteCount		= doneFrameIndex &gt; 0 ? (doneFrameIndex - 1) % handOffWritePattern : 0;
+
+			REQUIRE(frameOut.m_frameIndex == doneFrameIndex);
+			REQUIRE(frameOut.m_inFrameIndex == doneFrameIndex);
+			REQUIRE(frameOut.m_writeCount == expectedWriteCount);
+		}
+	}
+
+	<span class="c">// End of the loop: wait for the last frame job</span>
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pFrameCounter, 0));
+	REQUIRE(frameState.m_frameOut[(frameCount - 1) % handOffBufferCount].m_frameIndex == frameCount - 1);
+	REQUIRE(frameState.m_badInCount.load() == 0);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Waits With An Empty Fiber Pool"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+
+	<span class="c">// Smallest pool: one loop fiber and one spare fiber for each worker</span>
+	JobSystemCreationDesc jobSystemDesc{};
+	jobSystemDesc.m_workerThreadCount	= 2;
+	jobSystemDesc.m_fiberCount			= 4;
+	REQUIRE(pJobSystem-&gt;Initialize(jobSystemDesc));
+
+	EmptyPoolData poolData{};
+
+	<span class="c">// The gate job keeps one worker busy</span>
+	JobDecl gateDecl
+	{
+		SpinUntilGateOpenJob, &amp;poolData
+	};
+
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;gateDecl, 1, &amp;poolData.m_pGateCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> poolData.m_isGateRunning.load(); }));
+
+	<span class="c">// Two waits on the other worker take the two spare fibers</span>
+	JobDecl waitDecls[2]{};
+	<span class="k">for</span> (JobDecl&amp; waitDecl : waitDecls)
+	{
+		waitDecl.m_pEntryPoint	= WaitForGateCounterJob;
+		waitDecl.m_pParam		= &amp;poolData;
+	}
+
+	JobCounter* pWaitCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(waitDecls, 2, &amp;pWaitCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> pJobSystem-&gt;m_freeFibers.IsEmpty(); }));
+
+	<span class="c">// The third wait finds no free fiber and spins</span>
+	JobDecl childWaitDecl
+	{
+		WaitForSpinChildJob, &amp;poolData
+	};
+
+	JobCounter* pChildWaitCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;childWaitDecl, 1, &amp;pChildWaitCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> pJobSystem-&gt;m_fiberWaitWorkerCount.load() == 1; }));
+
+	<span class="c">// The gate makes two fibers ready. The wait that spins can take one of them.</span>
+	poolData.m_isChildOpen.store(<span class="k">true</span>);
+	poolData.m_isGateOpen.store(<span class="k">true</span>);
+
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pChildWaitCounter, 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pWaitCounter, 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(poolData.m_pGateCounter, 0));
+	REQUIRE(poolData.m_failCount.load() == 0);
+	REQUIRE(pJobSystem-&gt;m_fiberWaitWorkerCount.load() == 0);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Lets Many Fibers Wait For One Counter"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	LongListData listData{};
+
+	<span class="c">// Two gate jobs. The counter goes to 1, then to 0.</span>
+	LongListGateParam gateParams[2]
+	{
+		{ &amp;listData, 0 },
+		{ &amp;listData, 1 }
+	};
+
+	JobDecl gateDecls[2]
+	{
+		{ SpinUntilListGateOpenJob, &amp;gateParams[0] },
+		{ SpinUntilListGateOpenJob, &amp;gateParams[1] }
+	};
+
+	REQUIRE(pJobSystem-&gt;RunJobs(gateDecls, 2, &amp;listData.m_pGateCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> listData.m_runningGateCount.load() == 2; }));
+
+	<span class="c">// All wait jobs go on the wait list</span>
+	LongListWaitParam waitParams[longListWaitJobCount]{};
+	JobDecl waitDecls[longListWaitJobCount]{};
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; longListWaitJobCount; ++jobIndex)
+	{
+		waitParams[jobIndex]				= LongListWaitParam{ &amp;listData, jobIndex % 2 };
+		waitDecls[jobIndex].m_pEntryPoint	= WaitForListGateJob;
+		waitDecls[jobIndex].m_pParam		= &amp;waitParams[jobIndex];
+	}
+
+	JobCounter* pWaitCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(waitDecls, longListWaitJobCount, &amp;pWaitCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> CountWaitingFibers(pJobSystem, listData.m_pGateCounter) == longListWaitJobCount; }));
+
+	<span class="c">// First gate: only the jobs that wait for 1 resume</span>
+	listData.m_isGateOpen[0].store(<span class="k">true</span>);
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> listData.m_resumedCount[1].load() == longListWaitJobCount / 2; }));
+	REQUIRE(listData.m_resumedCount[0].load() == 0);
+	REQUIRE(CountWaitingFibers(pJobSystem, listData.m_pGateCounter) == longListWaitJobCount / 2);
+
+	<span class="c">// Second gate: all other jobs resume</span>
+	listData.m_isGateOpen[1].store(<span class="k">true</span>);
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pWaitCounter, 0));
+	REQUIRE(listData.m_resumedCount[0].load() == longListWaitJobCount / 2);
+	REQUIRE(listData.m_failCount.load() == 0);
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(listData.m_pGateCounter, 0));
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Keeps The Worker Index Correct After Waits"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(defaultJobSystemHeapCapacityInBytes, AllocatorType::MONOTONIC);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	WorkerIndexData indexData{};
+
+	JobDecl jobDecls[workerIndexJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+	{
+		jobDecl.m_pEntryPoint	= CheckWorkerIndexAcrossWaitsJob;
+		jobDecl.m_pParam		= &amp;indexData;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, workerIndexJobCount, &amp;pCounter));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+
+	REQUIRE(indexData.m_checkCount.load() == workerIndexJobCount * (workerIndexWaitCount + 1));
+	REQUIRE(indexData.m_failCount.load() == 0);
+	REQUIRE(GetCurrentWorkerIndex() == invalidWorkerIndex);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Locks Each Worker And The Main Thread To A Core"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+
+	<span class="c">// Default worker count: one worker for each available core</span>
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{}));
+
+	u32 coreIndices[maxCoreCount]{};
+	<span class="k">const</span> u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);
+	REQUIRE(pJobSystem-&gt;GetWorkerThreadCount() == coreCount);
+	REQUIRE(WorkerThread::GetCurrentCoreIndex() == coreIndices[0]);
+
+	<span class="k">for</span> (u32 workerIndex = 0; workerIndex &lt; pJobSystem-&gt;GetWorkerThreadCount(); ++workerIndex)
+	{
+		REQUIRE(pJobSystem-&gt;GetWorkerCoreIndex(workerIndex) == coreIndices[workerIndex % coreCount]);
+	}
+
+	<span class="c">// Each job checks the core of its thread. Jobs that wait can resume on a different worker.</span>
+	CoreCheckData coreData{};
+	JobDecl jobDecls[coreCheckJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+	{
+		jobDecl.m_pEntryPoint	= CheckWorkerCoreJob;
+		jobDecl.m_pParam		= &amp;coreData;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, coreCheckJobCount, &amp;pCounter));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+	REQUIRE(coreData.m_checkCount.load() == coreCheckJobCount * 2);
+	REQUIRE(coreData.m_failCount.load() == 0);
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job System Wakes A Sleeping Worker For Fibers That A Job Made Ready"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 2 }));
+
+	<span class="c">// The gate job keeps one worker busy</span>
+	EmptyPoolData gateData{};
+	JobDecl gateDecl
+	{
+		SpinUntilGateOpenJob, &amp;gateData
+	};
+
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;gateDecl, 1, &amp;gateData.m_pGateCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> gateData.m_isGateRunning.load(); }));
+
+	<span class="c">// The other worker runs the waits. Their fibers go on the wait list of the gate counter. Then that worker sleeps.</span>
+	<span class="k">constexpr</span> u32 waitJobCount = 8;
+	JobDecl waitDecls[waitJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; waitDecl : waitDecls)
+	{
+		waitDecl.m_pEntryPoint	= WaitForGateCounterJob;
+		waitDecl.m_pParam		= &amp;gateData;
+	}
+
+	JobCounter* pWaitCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(waitDecls, waitJobCount, &amp;pWaitCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> pJobSystem-&gt;GetSleepingWorkerCount() == 1 &amp;&amp; pJobSystem-&gt;m_jobQueue.IsEmpty(); }));
+
+	<span class="c">// The gate job ends. Its counter goes to 0, and its worker pushes the 8 fibers to the ready queue and wakes the worker that sleeps.</span>
+	gateData.m_isGateOpen.store(<span class="k">true</span>);
+
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pWaitCounter, 0));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(gateData.m_pGateCounter, 0));
+	REQUIRE(gateData.m_failCount.load() == 0);
+
+	<span class="c">// All workers sleep again, and all spare fibers are free</span>
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> pJobSystem-&gt;GetSleepingWorkerCount() == 2; }));
+	REQUIRE(pJobSystem-&gt;m_freeFibers.GetCount() == pJobSystem-&gt;m_fiberCount - pJobSystem-&gt;GetWorkerThreadCount());
+
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+<span class="p">#pragma region JOB_MUTEX_TEST_JOBS</span>
+<span class="k">constexpr</span> u32 mutexSectionJobCount		= 64;
+<span class="k">constexpr</span> u32 mutexMainThreadLockCount	= 64;
+
+<span class="c">// Section data for the job mutex tests</span>
+<span class="c">// m_sectionCount: not atomic. Only the holder of the job mutex reads and writes it.</span>
+<span class="k">struct</span> MutexSectionData
+{
+	JobMutex* m_pMutex;
+	u32 m_sectionCount;
+	std::atomic&lt;u32&gt; m_insideCount;		<span class="c">// holders inside the section</span>
+	std::atomic&lt;u32&gt; m_childCount;
+	std::atomic&lt;u32&gt; m_failCount;
+};
+
+<span class="c">// Locks the mutex, then waits for a child job inside the section. Then it adds 1 to the section count.</span>
+<span class="k">void</span> LockAndWaitJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	MutexSectionData* pData = static_cast&lt;MutexSectionData*&gt;(pParam);
+	<span class="k">if</span> (!pJobSystem-&gt;LockJobMutex(pData-&gt;m_pMutex))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+
+		<span class="k">return</span>;
+	}
+
+	<span class="k">if</span> (pData-&gt;m_insideCount.fetch_add(1) != 0)
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+
+	<span class="k">const</span> u32 sectionCount = pData-&gt;m_sectionCount;
+
+	<span class="c">// Wait with the mutex locked: the fiber stops, the worker runs the child</span>
+	JobDecl childDecl{ IncrementJob, &amp;pData-&gt;m_childCount };
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;childDecl, 1, &amp;pCounter) || !pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+
+	pData-&gt;m_sectionCount = sectionCount + 1;
+	pData-&gt;m_insideCount.fetch_sub(1);
+
+	<span class="k">if</span> (!pJobSystem-&gt;UnlockJobMutex(pData-&gt;m_pMutex))
+	{
+		pData-&gt;m_failCount.fetch_add(1);
+	}
+}
+
+<span class="c">// Records the order in which the jobs get the job mutex</span>
+<span class="k">struct</span> MutexOrderData
+{
+	JobMutex* m_pMutex;
+	OrderRecord* m_pRecord;
+	u32 m_jobId;
+};
+
+<span class="k">void</span> LockAndRecordOrderJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	MutexOrderData* pData = static_cast&lt;MutexOrderData*&gt;(pParam);
+	<span class="k">if</span> (!pJobSystem-&gt;LockJobMutex(pData-&gt;m_pMutex))
+	{
+		<span class="k">return</span>;
+	}
+
+	OrderRecord* pRecord = pData-&gt;m_pRecord;
+	pRecord-&gt;m_order[pRecord-&gt;m_nextSlot.fetch_add(1)] = pData-&gt;m_jobId;
+
+	pJobSystem-&gt;UnlockJobMutex(pData-&gt;m_pMutex);
+}
+
+<span class="c">// Holds the job mutex until a thread outside the job system waits for it</span>
+<span class="c">// m_value: not atomic. Only the holder of the job mutex reads and writes it.</span>
+<span class="k">struct</span> MutexHoldData
+{
+	JobMutex* m_pMutex;
+	std::atomic&lt;b8&gt; m_isLocked;
+	u32 m_value;
+};
+
+<span class="k">void</span> HoldUntilThreadWaitsJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	MutexHoldData* pData = static_cast&lt;MutexHoldData*&gt;(pParam);
+	<span class="k">if</span> (!pJobSystem-&gt;LockJobMutex(pData-&gt;m_pMutex))
+	{
+		<span class="k">return</span>;
+	}
+
+	pData-&gt;m_isLocked.store(<span class="k">true</span>, std::memory_order_release);
+
+	u32 externalWaiterCount = 0;
+	<span class="k">while</span> (externalWaiterCount == 0)
+	{
+		pData-&gt;m_pMutex-&gt;m_lock.Lock();
+		externalWaiterCount = pData-&gt;m_pMutex-&gt;m_externalWaiterCount;
+		pData-&gt;m_pMutex-&gt;m_lock.Unlock();
+
+		CpuPause();
+	}
+
+	pData-&gt;m_value = 42;
+	pJobSystem-&gt;UnlockJobMutex(pData-&gt;m_pMutex);
+}
+
+<span class="c">// Counts the fibers on the wait list of pMutex, under its lock</span>
+u32 CountMutexWaitingFibers(JobSystem* pJobSystem, JobMutex* pMutex)
+{
+	u32 waiterCount = 0;
+
+	pMutex-&gt;m_lock.Lock();
+	<span class="k">for</span> (u32 fiberIndex = pMutex-&gt;m_firstWaiterFiberIndex; fiberIndex != invalidFiberIndex; fiberIndex = pJobSystem-&gt;m_pFiberWaiters[fiberIndex].m_nextFiberIndex)
+	{
+		++waiterCount;
+	}
+	pMutex-&gt;m_lock.Unlock();
+
+	<span class="k">return</span> waiterCount;
+}
+<span class="p">#pragma endregion	// JOB_MUTEX_TEST_JOBS</span>
+
+TEST_CASE(<span class="s">"Job Mutex Locks And Unlocks On The Main Thread"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 2 }));
+
+	JobMutex* pMutex = pAllocator-&gt;NewObject&lt;JobMutex&gt;();
+	REQUIRE(!pMutex-&gt;IsLocked());
+
+	REQUIRE(pJobSystem-&gt;TryLockJobMutex(pMutex));
+	REQUIRE(pMutex-&gt;IsLocked());
+	REQUIRE(!pJobSystem-&gt;TryLockJobMutex(pMutex));
+	REQUIRE(pJobSystem-&gt;UnlockJobMutex(pMutex));
+	REQUIRE(!pMutex-&gt;IsLocked());
+
+	<span class="c">// A second unlock fails and logs an error</span>
+	REQUIRE(!pJobSystem-&gt;UnlockJobMutex(pMutex));
+
+	REQUIRE(pJobSystem-&gt;LockJobMutex(pMutex));
+	REQUIRE(pJobSystem-&gt;UnlockJobMutex(pMutex));
+	REQUIRE(!pJobSystem-&gt;LockJobMutex(<span class="k">nullptr</span>));
+
+	REQUIRE(pMutex-&gt;Release());
+	pAllocator-&gt;DeleteObject(pMutex);
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job Mutex Protects A Section That Waits For A Counter"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 4 }));
+
+	MutexSectionData sectionData{};
+	sectionData.m_pMutex = pAllocator-&gt;NewObject&lt;JobMutex&gt;();
+
+	JobDecl jobDecls[mutexSectionJobCount]{};
+	<span class="k">for</span> (JobDecl&amp; jobDecl : jobDecls)
+	{
+		jobDecl.m_pEntryPoint	= LockAndWaitJob;
+		jobDecl.m_pParam		= &amp;sectionData;
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(jobDecls, mutexSectionJobCount, &amp;pCounter));
+
+	<span class="c">// The main thread also uses the section, so it blocks between the jobs</span>
+	<span class="k">for</span> (u32 lockIndex = 0; lockIndex &lt; mutexMainThreadLockCount; ++lockIndex)
+	{
+		REQUIRE(pJobSystem-&gt;LockJobMutex(sectionData.m_pMutex));
+		REQUIRE(sectionData.m_insideCount.fetch_add(1) == 0);
+		++sectionData.m_sectionCount;
+		sectionData.m_insideCount.fetch_sub(1);
+		REQUIRE(pJobSystem-&gt;UnlockJobMutex(sectionData.m_pMutex));
+	}
+
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+	REQUIRE(sectionData.m_failCount.load() == 0);
+	REQUIRE(sectionData.m_childCount.load() == mutexSectionJobCount);
+	REQUIRE(sectionData.m_sectionCount == mutexSectionJobCount + mutexMainThreadLockCount);
+	REQUIRE(!sectionData.m_pMutex-&gt;IsLocked());
+
+	pAllocator-&gt;DeleteObject(sectionData.m_pMutex);
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job Mutex Goes To The Fibers On Its Wait List In Order On One Worker"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 1 }));
+
+	<span class="c">// The main thread holds the mutex, so all jobs go on the wait list</span>
+	JobMutex* pMutex = pAllocator-&gt;NewObject&lt;JobMutex&gt;();
+	REQUIRE(pJobSystem-&gt;LockJobMutex(pMutex));
+
+	OrderRecord record{};
+	MutexOrderData orderData[orderJobCount]{};
+	JobDecl orderDecls[orderJobCount]{};
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; orderJobCount; ++jobIndex)
+	{
+		orderData[jobIndex]					= MutexOrderData{ pMutex, &amp;record, jobIndex };
+		orderDecls[jobIndex].m_pEntryPoint	= LockAndRecordOrderJob;
+		orderDecls[jobIndex].m_pParam		= &amp;orderData[jobIndex];
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(orderDecls, orderJobCount, &amp;pCounter));
+
+	<span class="c">// One worker holds all waits: the fibers wait, not the worker</span>
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> CountMutexWaitingFibers(pJobSystem, pMutex) == orderJobCount; }));
+	REQUIRE(record.m_nextSlot.load() == 0);
+
+	REQUIRE(pJobSystem-&gt;UnlockJobMutex(pMutex));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+
+	<span class="k">for</span> (u32 jobIndex = 0; jobIndex &lt; orderJobCount; ++jobIndex)
+	{
+		REQUIRE(record.m_order[jobIndex] == jobIndex);
+	}
+
+	REQUIRE(!pMutex-&gt;IsLocked());
+
+	pAllocator-&gt;DeleteObject(pMutex);
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}
+
+TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</span>, <span class="s">"[jobSystem]"</span>)
+{
+	TestCpuHeap testHeap(MB(4), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	JobSystem* pJobSystem			= pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+	REQUIRE(pJobSystem-&gt;Initialize(JobSystemCreationDesc{ 2 }));
+
+	MutexHoldData holdData{};
+	holdData.m_pMutex = pAllocator-&gt;NewObject&lt;JobMutex&gt;();
+
+	JobDecl holdDecl{ HoldUntilThreadWaitsJob, &amp;holdData };
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	REQUIRE(pJobSystem-&gt;RunJobs(&amp;holdDecl, 1, &amp;pCounter));
+	REQUIRE(WaitUntil([&amp;]() { <span class="k">return</span> holdData.m_isLocked.load(std::memory_order_acquire); }));
+
+	<span class="c">// Blocks until the job sees this thread on the waiter count and unlocks</span>
+	REQUIRE(pJobSystem-&gt;LockJobMutex(holdData.m_pMutex));
+	REQUIRE(holdData.m_value == 42);
+	REQUIRE(pJobSystem-&gt;UnlockJobMutex(holdData.m_pMutex));
+	REQUIRE(pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0));
+
+	pAllocator-&gt;DeleteObject(holdData.m_pMutex);
+	pAllocator-&gt;DeleteObject(pJobSystem);
+}</code></pre></div>
+	</div>
+</section>
+<section id="g8">
+	<div class="wrap">
+		<h2>Job mutex (chapter 15)</h2>
+		<p>Phase 5. The files above already have the changes for the job mutex: <code>jobSystemIncludes.h</code>, <code>jobSystemTypes.h</code>, <code>jobSystem.h</code>, <code>jobSystem.cpp</code>, the tests and the CMake lists.</p>
+		<div class="code"><header><span>src/jobSystem/jobMutex.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Mutex for long sections in jobs. If a different job holds it, the fiber waits, not the worker.</span>
+<span class="c">// JobSystem::LockJobMutex(), TryLockJobMutex() and UnlockJobMutex() use it. Only JobSystem changes the members.</span>
+<span class="c">// m_lockState: 0 = unlocked, 1 = locked. Unlock gives a locked mutex directly to the first fiber on the wait list.</span>
+<span class="c">// m_lock: protects the wait list and m_externalWaiterCount. A fiber that waits keeps it locked during its switch. The next fiber unlocks it.</span>
+<span class="c">// Wait list: FIFO, linked through JobSystem::m_pFiberWaiters. invalidFiberIndex if no fiber waits.</span>
+<span class="c">// m_externalWaiterCount: threads outside the job system that block in LockJobMutex</span>
+<span class="c">// No owner: a job can lock it on one worker and unlock it on a different worker after a wait.</span>
+<span class="c">// Not recursive: a job that locks it two times waits for itself forever.</span>
+<span class="c">// Destroy it only when it is unlocked and nothing waits for it. Release() logs an error if not.</span>
+<span class="k">class</span> JobMutex
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_lockState;
+	AdaptiveLock m_lock;
+	u32 m_firstWaiterFiberIndex;	<span class="c">// first fiber on the wait list</span>
+	u32 m_lastWaiterFiberIndex;		<span class="c">// last fiber on the wait list</span>
+	u32 m_externalWaiterCount;
+
+	JobMutex();
+	~JobMutex();
+	JobMutex(<span class="k">const</span> JobMutex&amp;) = <span class="k">delete</span>;
+	JobMutex&amp; <span class="k">operator</span>=(<span class="k">const</span> JobMutex&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 IsLocked() <span class="k">const</span>;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobMutex.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+JobMutex::JobMutex()
+{
+	Clear();
+}
+
+JobMutex::~JobMutex()
+{
+	Release();
+}
+
+b8 JobMutex::Clear()
+{
+	m_lockState.store(0, std::memory_order_relaxed);
+	m_lock.Clear();
+	m_firstWaiterFiberIndex	= invalidFiberIndex;
+	m_lastWaiterFiberIndex	= invalidFiberIndex;
+	m_externalWaiterCount	= 0;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Logs an error if a job holds the mutex or waits for it. Then it clears the mutex.</span>
+<span class="c">// It frees nothing. The fibers on the wait list are lost.</span>
+b8 JobMutex::Release()
+{
+	m_lock.Lock();
+	<span class="k">const</span> b8 isInUse = IsLocked() || m_firstWaiterFiberIndex != invalidFiberIndex || m_externalWaiterCount &gt; 0;
+	m_lock.Unlock();
+
+	<span class="k">if</span> (isInUse)
+	{
+		LogError(
+			<span class="s">"{}: Job mutex is still locked or has waiters"</span>,
+			__FUNCTION__
+		);
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// A snapshot: a different job can lock or unlock it immediately after</span>
+b8 JobMutex::IsLocked() <span class="k">const</span>
+{
+	<span class="k">return</span> m_lockState.load(std::memory_order_acquire) != 0;
+}</code></pre></div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter16FutureImprovements.html"><small>Previous · Chapter 16</small>Future improvements</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><span></span></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

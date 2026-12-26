@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Worker threads and cores · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Worker threads and cores. How each worker is locked to a core. Why worker 0 shares the first core with the main thread.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 7 of 16 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 7 of 16</div><h1>Worker threads and cores</h1><p class="lead">The job system starts one worker thread for each logical core and locks each worker to its core. This chapter shows how the cores are found and assigned, and what the shared first core costs.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell which core each worker and the main thread get</li><li>tell why a worker starts suspended</li><li>tell what the shared first core costs</li><li>read the WorkerThread abstraction and its win64 impl</li></ul></div></div></div>
+<main>
+<section id="cores">
+	<div class="wrap">
+		<h2>Which thread runs where</h2>
+		<p>Example: a CPU with 8 logical cores. <code>Initialize</code> reads the cores that the process can use. It locks the main thread and worker 0 to the first core. Each other worker gets its own core.</p>
+		<div class="cores" role="img" aria-label="Eight logical cores. Core 0 holds the main thread and worker 0. Cores 1 to 7 hold workers 1 to 7.">
+			<div class="core m"><b>Core 0</b>main thread<br>worker 0</div>
+			<div class="core w"><b>Core 1</b>worker 1</div>
+			<div class="core w"><b>Core 2</b>worker 2</div>
+			<div class="core w"><b>Core 3</b>worker 3</div>
+			<div class="core w"><b>Core 4</b>worker 4</div>
+			<div class="core w"><b>Core 5</b>worker 5</div>
+			<div class="core w"><b>Core 6</b>worker 6</div>
+			<div class="core w"><b>Core 7</b>worker 7</div>
+		</div>
+		<ol class="seq">
+			<li><code>WorkerThread::GetAvailableCores</code> writes the cores of the process mask to a list, in order. Example: 0, 1, 2, 3, 4, 5, 6, 7.</li>
+			<li><code>Initialize</code> locks the main thread to the first core in the list with <code>LockCurrentThreadToCore</code>.</li>
+			<li>The default worker count is the length of the list. Worker i gets core <code>list[i % coreCount]</code>. So worker 0 gets the first core, the same core as the main thread.</li>
+			<li>If a desc asks for more workers than cores, the cores repeat, and <code>Initialize</code> logs a warning. Tests do this.</li>
+		</ol>
+	</div>
+</section>
+
+<section id="why">
+	<div class="wrap">
+		<h2>Why lock the threads</h2>
+		<ul>
+			<li><b>No core moves.</b> The OS does not move a locked worker to a different core. Its cache stays warm.</li>
+			<li><b>No fights between workers.</b> Two workers never take turns on one core. Each worker has a core for itself, so the OS does not switch between workers.</li>
+			<li><b>Clear profiles.</b> Each core has one worker, so a profiler track for a core is the track of one worker.</li>
+			<li><b>SMT.</b> With Hyper-Threading, two logical cores share one physical core. Two workers can then share a physical core. You selected this, because it uses all hardware threads.</li>
+		</ul>
+	</div>
+</section>
+
+<section id="shared">
+	<div class="wrap">
+		<h2>The shared first core</h2>
+		<p>The main thread and worker 0 are both locked to the first core. The main thread sleeps for most of the frame: it waits for the frame job, and in that wait it blocks in the OS. So worker 0 gets almost all of the first core.</p>
+		<p>When the main thread wakes, for example to read SDL events or to present, the OS stops worker 0 and runs the main thread. When the main thread sleeps again, worker 0 continues.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Cost</th><th>Size</th><th>What limits it</th></tr></thead>
+			<tbody>
+				<tr><td>Context switch</td><td>A few microseconds, a few times in each frame</td><td>The main thread does little work in each frame.</td></tr>
+				<tr><td>Job on worker 0 stops</td><td>Until the main thread sleeps again</td><td>Other workers continue. Only jobs that wait for that job wait longer.</td></tr>
+				<tr><td>Worker 0 holds a lock</td><td>Other threads cannot get the lock</td><td>The adaptive lock: they spin, then wait in the OS (chapter 4).</td></tr>
+				<tr><td>Cache</td><td>Worker 0 runs a little slower after the main thread</td><td>The main thread uses little data.</td></tr>
+			</tbody>
+		</table></div>
+		<p class="note">Other option, not planned: the main thread can become a worker with a fiber. SDL jobs then go into a queue that only the main thread reads, and their fibers always continue on the main thread. This removes the context switches on core 0, but it adds a queue, a ready queue and a fiber flag.</p>
+	</div>
+</section>
+
+<section id="start">
+	<div class="wrap">
+		<h2>Start a locked thread</h2>
+		<p>A worker must run only on its core, from its first instruction. If it starts on a different core and moves later, its first steps run on the wrong core. So <code>StartThread</code> does these steps:</p>
+		<ol class="seq">
+			<li><code>CreateThread</code> with <code>CREATE_SUSPENDED</code>. The thread exists, but it runs no code.</li>
+			<li><code>SetThreadAffinityMask</code> with the bit of its core.</li>
+			<li><code>SetThreadDescription</code> with a name such as "Hairloss Worker 3", for the debugger and the profiler. If this step fails, it only logs a warning.</li>
+			<li><code>ResumeThread</code>. Now the thread runs, on its core.</li>
+		</ol>
+		<p>If step 2 or 4 fails, <code>StopSuspendedThread</code> stops the thread with <code>TerminateThread</code>. This is safe only because the thread ran no code. <code>StartThread</code> then fails, and <code>Initialize</code> fails.</p>
+		<p><b>Limit.</b> win64 uses processor group 0 only: logical cores 0 to 63. On a larger system, <code>GetAvailableCores</code> logs a warning and uses group 0.</p>
+	</div>
+</section>
+
+<section id="code">
+	<div class="wrap">
+		<h2>The code</h2>
+		<p>The three static functions need no <code>WorkerThread</code> object. <code>Initialize</code> uses them for the core list and the main thread lock. <code>GetCurrentCoreIndex</code> is for tests and the profiler.</p>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../jobSystemIncludes.h"</span>
+
+<span class="p">#include "workerThreadDefines.h"</span>
+<span class="p">#include "workerThreadTypes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+<span class="p">	#include "platform/win64/win64WorkerThreadImpl.h"</span>
+<span class="p">#endif</span>
+
+<span class="p">#include "workerThread.h"</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Core list</span>
+<span class="k">constexpr</span> u32 maxCoreCount = 64;	<span class="c">// one processor group on win64</span></code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Thread function</span>
+<span class="c">// Example use: void WorkerThreadMain(void* pParam);</span>
+<span class="k">using</span> WorkerThreadEntryPoint = <span class="k">void</span>(*)(<span class="k">void</span>* pParam);
+
+<span class="c">// WorkerThread creation parameters</span>
+<span class="c">// m_coreIndex: the thread runs only on this logical core</span>
+<span class="c">// m_workerIndex: used in the thread name for the debugger</span>
+<span class="k">struct</span> WorkerThreadCreationDesc
+{
+	WorkerThreadEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	u32 m_coreIndex;
+	u32 m_workerIndex;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThread.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Platform-agnostic OS thread for the job system. It sends all calls to WorkerThreadImpl.</span>
+<span class="c">// m_pAllocator: not owned. It must stay alive longer than the thread object.</span>
+<span class="c">// m_pWorkerThreadImpl: owned, allocated from m_pAllocator</span>
+<span class="c">// StartThread(): the thread runs only on the logical core in the desc, from its first instruction</span>
+<span class="c">// Release(): joins the thread first. The entry point must return before.</span>
+<span class="c">// Static functions: they need no WorkerThread object</span>
+<span class="k">class</span> WorkerThread
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	WorkerThreadImpl* m_pWorkerThreadImpl;
+
+	WorkerThread(CpuHeapAllocator* pAllocator);
+	~WorkerThread();
+	WorkerThread(<span class="k">const</span> WorkerThread&amp;) = <span class="k">delete</span>;
+	WorkerThread&amp; <span class="k">operator</span>=(<span class="k">const</span> WorkerThread&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc);
+	b8 JoinThread();
+
+	<span class="k">static</span> u32 GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount);
+	<span class="k">static</span> b8 LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex);
+	<span class="k">static</span> u32 GetCurrentCoreIndex();
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/workerThread.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "workerThreadIncludes.h"</span>
+
+<span class="c">// Allocates the WorkerThreadImpl from pAllocator. It does not start the OS thread. To start it, call StartThread().</span>
+WorkerThread::WorkerThread(CpuHeapAllocator* pAllocator)
+{
+	Clear();
+
+	m_pAllocator = pAllocator;
+	<span class="k">if</span> (!m_pAllocator)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread needs an allocator"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span>;
+	}
+
+	m_pWorkerThreadImpl = m_pAllocator-&gt;NewObject&lt;WorkerThreadImpl&gt;();
+}
+
+WorkerThread::~WorkerThread()
+{
+	Release();
+}
+
+b8 WorkerThread::Clear()
+{
+	m_pAllocator		= <span class="k">nullptr</span>;
+	m_pWorkerThreadImpl	= <span class="k">nullptr</span>;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Deletes the WorkerThreadImpl. The WorkerThreadImpl destructor joins the OS thread.</span>
+b8 WorkerThread::Release()
+{
+	<span class="k">if</span> (m_pAllocator)
+	{
+		m_pAllocator-&gt;DeleteObject(m_pWorkerThreadImpl);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 WorkerThread::StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (!m_pWorkerThreadImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pWorkerThreadImpl-&gt;StartThread(desc);
+}
+
+b8 WorkerThread::JoinThread()
+{
+	<span class="k">if</span> (!m_pWorkerThreadImpl)
+	{
+		DebugLogError(
+			<span class="s">"{}: WorkerThread implementation was not allocated"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> m_pWorkerThreadImpl-&gt;JoinThread();
+}
+
+<span class="c">// Writes the logical cores that this process can use to pCoreIndices, in order. Returns the count.</span>
+<span class="c">// Example use: u32 coreIndices[maxCoreCount]{}; const u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);</span>
+u32 WorkerThread::GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount)
+{
+	<span class="k">if</span> (!pCoreIndices || maxCount == 0)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an array with a size above 0"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> 0;
+	}
+
+	<span class="k">return</span> WorkerThreadImpl::GetAvailableCores(pCoreIndices, maxCount);
+}
+
+b8 WorkerThread::LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex)
+{
+	<span class="k">return</span> WorkerThreadImpl::LockCurrentThreadToCore(coreIndex);
+}
+
+<span class="c">// Logical core that runs the current thread now. For tests and the profiler.</span>
+u32 WorkerThread::GetCurrentCoreIndex()
+{
+	<span class="k">return</span> WorkerThreadImpl::GetCurrentCoreIndex();
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// win64 worker thread impl over CreateThread</span>
+<span class="c">// m_pThreadHandle: owned. JoinThread() waits for the thread, then closes the handle. Release() calls JoinThread().</span>
+<span class="c">// Core functions: only processor group 0 (logical cores 0 to 63)</span>
+<span class="k">class</span> WorkerThreadImpl
+{
+<span class="k">public</span>:
+	HANDLE m_pThreadHandle;
+	WorkerThreadEntryPoint m_pEntryPoint;
+	<span class="k">void</span>* m_pParam;
+	u32 m_threadId;
+
+	WorkerThreadImpl();
+	~WorkerThreadImpl();
+	b8 Clear();
+	b8 Release();
+
+	b8 StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc);
+	b8 JoinThread();
+
+	<span class="k">static</span> u32 GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount);
+	<span class="k">static</span> b8 LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex);
+	<span class="k">static</span> u32 GetCurrentCoreIndex();
+<span class="k">private</span>:
+	<span class="k">static</span> DWORD WINAPI NativeThreadEntry(<span class="k">void</span>* pParam);
+	<span class="k">static</span> <span class="k">void</span> StopSuspendedThread(HANDLE pThreadHandle);
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../workerThreadIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+
+WorkerThreadImpl::WorkerThreadImpl()
+{
+	Clear();
+}
+
+WorkerThreadImpl::~WorkerThreadImpl()
+{
+	Release();
+}
+
+b8 WorkerThreadImpl::Clear()
+{
+	m_pThreadHandle	= <span class="k">nullptr</span>;
+	m_pEntryPoint	= <span class="k">nullptr</span>;
+	m_pParam		= <span class="k">nullptr</span>;
+	m_threadId		= 0;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+b8 WorkerThreadImpl::Release()
+{
+	<span class="k">const</span> b8 isJoined = m_pThreadHandle ? JoinThread() : <span class="k">true</span>;
+
+	Clear();
+
+	<span class="k">return</span> isJoined;
+}
+
+<span class="c">// Creates the thread suspended. Then it locks the thread to logical core desc.m_coreIndex, sets the debugger name and resumes the thread.</span>
+<span class="c">// The lock prevents core switches. If the lock fails, the thread stops before it runs code, and the function fails.</span>
+b8 WorkerThreadImpl::StartThread(<span class="k">const</span> WorkerThreadCreationDesc&amp; desc)
+{
+	<span class="k">if</span> (m_pThreadHandle)
+	{
+		DebugLogWarning(
+			<span class="s">"{}: Thread already started, skipping"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!desc.m_pEntryPoint || desc.m_coreIndex &gt;= maxCoreCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Needs an entry point and a core index below {}. Core index: {}"</span>,
+			__FUNCTION__,
+			maxCoreCount,
+			desc.m_coreIndex
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pEntryPoint	= desc.m_pEntryPoint;
+	m_pParam		= desc.m_pParam;
+
+	<span class="c">// Thread creation</span>
+	DWORD threadId = 0;
+	HANDLE pThreadHandle = CreateThread(
+		<span class="k">nullptr</span>,
+		0,
+		WorkerThreadImpl::NativeThreadEntry,
+		<span class="k">this</span>,
+		CREATE_SUSPENDED,
+		&amp;threadId
+	);
+
+	<span class="k">if</span> (!pThreadHandle)
+	{
+		LogError(
+			<span class="s">"{}: CreateThread failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Core lock</span>
+	<span class="k">const</span> DWORD_PTR affinityMask = static_cast&lt;DWORD_PTR&gt;(1) &lt;&lt; desc.m_coreIndex;
+	<span class="k">if</span> (SetThreadAffinityMask(pThreadHandle, affinityMask) == 0)
+	{
+		LogError(
+			<span class="s">"{}: SetThreadAffinityMask for worker {} on core {} failed: {}"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex,
+			desc.m_coreIndex,
+			GetLastError()
+		);
+
+		StopSuspendedThread(pThreadHandle);
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Debugger name</span>
+	wchar_t threadName[32]{};
+	<span class="k">if</span> (swprintf_s(threadName, <span class="s">L"Hairloss Worker %u"</span>, desc.m_workerIndex) &lt; 0)
+	{
+		LogWarning(
+			<span class="s">"{}: Name for worker {} failed, thread has no name"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex
+		);
+	}
+	<span class="k">else</span>
+	{
+		<span class="k">const</span> HRESULT result = SetThreadDescription(pThreadHandle, threadName);
+		<span class="k">if</span> (FAILED(result))
+		{
+			LogWarning(
+				<span class="s">"{}: SetThreadDescription for worker {} failed: {:#x}"</span>,
+				__FUNCTION__,
+				desc.m_workerIndex,
+				static_cast&lt;u32&gt;(result)
+			);
+		}
+	}
+
+	<span class="c">// Thread start</span>
+	<span class="k">if</span> (ResumeThread(pThreadHandle) == static_cast&lt;DWORD&gt;(-1))
+	{
+		LogError(
+			<span class="s">"{}: ResumeThread for worker {} failed: {}"</span>,
+			__FUNCTION__,
+			desc.m_workerIndex,
+			GetLastError()
+		);
+
+		StopSuspendedThread(pThreadHandle);
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	m_pThreadHandle	= pThreadHandle;
+	m_threadId		= static_cast&lt;u32&gt;(threadId);
+
+	DebugLog(
+		<span class="s">"{}: Started worker {} on core {}"</span>,
+		__FUNCTION__,
+		desc.m_workerIndex,
+		desc.m_coreIndex
+	);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Waits until the entry point returns, then closes the handle</span>
+b8 WorkerThreadImpl::JoinThread()
+{
+	<span class="k">if</span> (!m_pThreadHandle)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">const</span> DWORD waitResult = WaitForSingleObject(m_pThreadHandle, INFINITE);
+	<span class="k">if</span> (waitResult != WAIT_OBJECT_0)
+	{
+		LogError(
+			<span class="s">"{}: WaitForSingleObject failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">if</span> (!CloseHandle(m_pThreadHandle))
+	{
+		LogWarning(
+			<span class="s">"{}: CloseHandle failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Reads the process affinity mask of processor group 0. Each set bit is one logical core that the process can use.</span>
+<span class="c">// If the system has more logical cores than group 0, it logs one warning. The other groups stay unused.</span>
+u32 WorkerThreadImpl::GetAvailableCores(u32* pCoreIndices, <span class="k">const</span> u32 maxCount)
+{
+	DWORD_PTR processMask	= 0;
+	DWORD_PTR systemMask	= 0;
+	<span class="k">if</span> (!GetProcessAffinityMask(GetCurrentProcess(), &amp;processMask, &amp;systemMask))
+	{
+		LogError(
+			<span class="s">"{}: GetProcessAffinityMask failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+
+		<span class="k">return</span> 0;
+	}
+
+	<span class="k">const</span> DWORD systemCoreCount = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+	<span class="k">if</span> (systemCoreCount &gt; maxCoreCount)
+	{
+		LogWarning(
+			<span class="s">"{}: The system has {} logical cores. Only processor group 0 is used"</span>,
+			__FUNCTION__,
+			systemCoreCount
+		);
+	}
+
+	u32 coreCount = 0;
+	<span class="k">for</span> (u32 coreIndex = 0; coreIndex &lt; maxCoreCount &amp;&amp; coreCount &lt; maxCount; ++coreIndex)
+	{
+		<span class="k">if</span> ((processMask &gt;&gt; coreIndex) &amp; 1)
+		{
+			pCoreIndices[coreCount] = coreIndex;
+			++coreCount;
+		}
+	}
+
+	<span class="k">return</span> coreCount;
+}
+
+<span class="c">// Locks the thread that calls it to one logical core</span>
+b8 WorkerThreadImpl::LockCurrentThreadToCore(<span class="k">const</span> u32 coreIndex)
+{
+	<span class="k">if</span> (coreIndex &gt;= maxCoreCount)
+	{
+		DebugLogError(
+			<span class="s">"{}: Core index {} is not below {}"</span>,
+			__FUNCTION__,
+			coreIndex,
+			maxCoreCount
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">const</span> DWORD_PTR affinityMask = static_cast&lt;DWORD_PTR&gt;(1) &lt;&lt; coreIndex;
+	<span class="k">if</span> (SetThreadAffinityMask(GetCurrentThread(), affinityMask) == 0)
+	{
+		LogError(
+			<span class="s">"{}: SetThreadAffinityMask on core {} failed: {}"</span>,
+			__FUNCTION__,
+			coreIndex,
+			GetLastError()
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+u32 WorkerThreadImpl::GetCurrentCoreIndex()
+{
+	<span class="k">return</span> static_cast&lt;u32&gt;(GetCurrentProcessorNumber());
+}
+
+<span class="c">// Win32 start routine. It calls the engine entry point.</span>
+DWORD WINAPI WorkerThreadImpl::NativeThreadEntry(<span class="k">void</span>* pParam)
+{
+	WorkerThreadImpl* pWorkerThreadImpl = static_cast&lt;WorkerThreadImpl*&gt;(pParam);
+	pWorkerThreadImpl-&gt;m_pEntryPoint(pWorkerThreadImpl-&gt;m_pParam);
+
+	<span class="k">return</span> 0;
+}
+
+<span class="c">// Stops a thread that never ran, then closes its handle. TerminateThread is safe here, because the thread ran no code.</span>
+<span class="k">void</span> WorkerThreadImpl::StopSuspendedThread(HANDLE pThreadHandle)
+{
+	<span class="k">if</span> (!TerminateThread(pThreadHandle, 1))
+	{
+		LogError(
+			<span class="s">"{}: TerminateThread failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+
+	<span class="k">if</span> (!CloseHandle(pThreadHandle))
+	{
+		LogWarning(
+			<span class="s">"{}: CloseHandle failed: {}"</span>,
+			__FUNCTION__,
+			GetLastError()
+		);
+	}
+}
+
+<span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>WorkerThread Runs Its Entry Point And Joins: start, second start fails, join two times</li>
+				<li>WorkerThread Runs Only On Its Core</li>
+				<li>WorkerThread Fails Safely: no entry point, bad core index, no allocator</li>
+				<li>Job System Locks Each Worker And The Main Thread To A Core (chapter 14)</li>
+			</ul>
+		</div>
+		<div class="code"><header><span>tests/workerThreadTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+namespace
+{
+	<span class="c">// Sets the std::atomic&lt;b8&gt; in pParam to true</span>
+	<span class="k">void</span> SetFlagThreadMain(<span class="k">void</span>* pParam)
+	{
+		static_cast&lt;std::atomic&lt;b8&gt;*&gt;(pParam)-&gt;store(<span class="k">true</span>, std::memory_order_release);
+	}
+
+	<span class="c">// Writes the current core to the std::atomic&lt;u32&gt; in pParam</span>
+	<span class="k">void</span> RecordCoreThreadMain(<span class="k">void</span>* pParam)
+	{
+		static_cast&lt;std::atomic&lt;u32&gt;*&gt;(pParam)-&gt;store(WorkerThread::GetCurrentCoreIndex(), std::memory_order_release);
+	}
+}
+
+TEST_CASE(<span class="s">"WorkerThread Runs Its Entry Point And Joins"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	WorkerThread* pThread			= pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+
+	u32 coreIndices[maxCoreCount]{};
+	REQUIRE(WorkerThread::GetAvailableCores(coreIndices, maxCoreCount) &gt; 0);
+
+	std::atomic&lt;b8&gt; isFlagSet{ <span class="k">false</span> };
+	<span class="k">const</span> WorkerThreadCreationDesc threadDesc
+	{
+		SetFlagThreadMain,
+		&amp;isFlagSet,
+		coreIndices[0],
+		0
+	};
+
+	REQUIRE(pThread-&gt;StartThread(threadDesc));
+	REQUIRE(!pThread-&gt;StartThread(threadDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(isFlagSet.load(std::memory_order_acquire));
+
+	<span class="c">// A second join does nothing</span>
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+}
+
+TEST_CASE(<span class="s">"WorkerThread Runs Only On Its Core"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator	= testHeap.GetAllocator();
+	WorkerThread* pThread			= pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+
+	<span class="c">// The last available core</span>
+	u32 coreIndices[maxCoreCount]{};
+	<span class="k">const</span> u32 coreCount = WorkerThread::GetAvailableCores(coreIndices, maxCoreCount);
+	REQUIRE(coreCount &gt; 0);
+	<span class="k">const</span> u32 coreIndex = coreIndices[coreCount - 1];
+
+	std::atomic&lt;u32&gt; recordedCoreIndex{ maxCoreCount };
+	<span class="k">const</span> WorkerThreadCreationDesc threadDesc
+	{
+		RecordCoreThreadMain,
+		&amp;recordedCoreIndex,
+		coreIndex,
+		0
+	};
+
+	REQUIRE(pThread-&gt;StartThread(threadDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(recordedCoreIndex.load(std::memory_order_acquire) == coreIndex);
+
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+}
+
+TEST_CASE(<span class="s">"WorkerThread Fails Safely"</span>, <span class="s">"[workerThread]"</span>)
+{
+	TestCpuHeap testHeap(KB(16), AllocatorType::FREE_LIST);
+	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
+
+	WorkerThread* pThread = pAllocator-&gt;NewObject&lt;WorkerThread&gt;(pAllocator);
+	REQUIRE(!pThread-&gt;StartThread(WorkerThreadCreationDesc{}));
+
+	<span class="c">// A core index that is not valid</span>
+	std::atomic&lt;b8&gt; isFlagSet{ <span class="k">false</span> };
+	<span class="k">const</span> WorkerThreadCreationDesc badCoreDesc
+	{
+		SetFlagThreadMain,
+		&amp;isFlagSet,
+		maxCoreCount,
+		0
+	};
+
+	REQUIRE(!pThread-&gt;StartThread(badCoreDesc));
+	REQUIRE(pThread-&gt;JoinThread());
+	REQUIRE(!isFlagSet.load());
+	REQUIRE(pAllocator-&gt;DeleteObject(pThread));
+
+	<span class="c">// Without an allocator, the thread has no impl</span>
+	WorkerThread* pNoAllocatorThread = pAllocator-&gt;NewObject&lt;WorkerThread&gt;(<span class="k">nullptr</span>);
+	REQUIRE(!pNoAllocatorThread-&gt;StartThread(WorkerThreadCreationDesc{}));
+	REQUIRE(pAllocator-&gt;DeleteObject(pNoAllocatorThread));
+
+	<span class="c">// Core list arguments</span>
+	REQUIRE(WorkerThread::GetAvailableCores(<span class="k">nullptr</span>, maxCoreCount) == 0);
+}</code></pre></div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>Worker i runs on core <code>list[i % coreCount]</code>. Worker 0 shares the first core with the main thread.</li>
+				<li>A worker starts suspended, gets its core, then resumes.</li>
+				<li>The shared first core costs a few context switches in each frame.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>A CPU has 4 logical cores and the desc asks for 6 workers. Which cores do workers 4 and 5 get?</summary><p>Cores 0 and 1: 4 % 4 = 0 and 5 % 4 = 1. <code>Initialize</code> logs a warning, because workers share cores.</p></details>
+			<details><summary>Why is TerminateThread safe in StopSuspendedThread?</summary><p>The thread is still suspended and ran no code. It holds no lock and no memory, so a stop cannot leave bad state.</p></details>
+			<details><summary>Why does worker 0 get almost all of the first core?</summary><p>The main thread blocks in the OS during most of the frame, while it waits for the frame job. A thread that blocks does not use its core.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter06Fibers.html"><small>Previous · Chapter 6</small>Fibers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter08Data.html"><small>Next · Chapter 8</small>The data of the job system</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

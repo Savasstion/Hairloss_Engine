@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs, fibers and workers · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Jobs, fibers and workers. The words and the four API calls. What each part of the system does, and where each idea comes from.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 1 of 16 · Ideas</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 16</div><h1>Jobs, fibers and workers</h1><p class="lead">A job system runs small functions on all CPU cores. This chapter gives the words and the main idea. It has no planned code.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a job, a fiber, a worker and a counter are</li><li>tell why a job that waits needs a fiber</li><li>name the four API calls</li><li>tell which ideas come from Persson and which from Naughty Dog</li></ul></div></div></div>
+<main>
+<section id="problem">
+	<div class="wrap">
+		<h2>The problem</h2>
+		<p>A modern CPU has many logical cores. If all game work runs on one thread, the other cores do nothing. If each system has its own thread, some cores do too much work and some cores wait.</p>
+		<p>A job system cuts the work of a frame into many small functions. These functions are <b>jobs</b>. A few <b>worker threads</b>, one on each core, take the jobs from a queue and run them. Then all cores stay busy, and no system owns a thread.</p>
+		<p>"Jobify everything" means this: after boot, all game and engine work runs as jobs. Only the main thread and later I/O threads are not workers. They read data and start jobs.</p>
+	</div>
+</section>
+
+<section id="waits">
+	<div class="wrap">
+		<h2>Why fibers</h2>
+		<p>Jobs often wait for other jobs. For example, an animation job starts one child job for each bone, then waits for all of them. If the worker thread blocks during the wait, its core does nothing.</p>
+		<p>A <b>fiber</b> solves this. A fiber is a stack and a set of saved registers. A thread can stop one fiber and continue a different fiber, with no help from the OS. Each job runs inside a fiber. When a job waits, its worker keeps the fiber of that job aside and continues on a different fiber. That fiber runs other jobs. Later, when the wait is complete, a worker continues the old fiber at the point where it stopped.</p>
+		<p>So a wait in a job never blocks a thread. The job code looks like normal code that waits, but the core always has work.</p>
+	</div>
+</section>
+
+<section id="words">
+	<div class="wrap">
+		<h2>The words</h2>
+		<p>All chapters use these words with these meanings.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Word</th><th>What it is</th><th>Code</th></tr></thead>
+			<tbody>
+				<tr><td>Job</td><td>A function and one parameter. It runs one time on a worker.</td><td><code>JobDecl</code></td></tr>
+				<tr><td>Job queue</td><td>All jobs that wait for a worker, in FIFO order</td><td><code>m_jobQueue</code></td></tr>
+				<tr><td>Worker thread</td><td>An OS thread, locked to one core, that runs jobs</td><td><code>WorkerThread</code>, <code>WorkerState</code></td></tr>
+				<tr><td>Fiber</td><td>A stack and saved registers. A job runs inside a fiber.</td><td><code>Fiber</code></td></tr>
+				<tr><td>Fiber pool</td><td>128 fibers, made at start. Free fibers wait in a queue.</td><td><code>m_ppFibers</code>, <code>m_freeFibers</code></td></tr>
+				<tr><td>Counter</td><td>An atomic number. It counts the jobs of one <code>RunJobs</code> call that did not end yet.</td><td><code>JobCounter</code></td></tr>
+				<tr><td>Wait list</td><td>The fibers that wait on one counter</td><td><code>m_firstWaiterFiberIndex</code>, <code>JobWaiter</code></td></tr>
+				<tr><td>Ready queue</td><td>Fibers whose wait is complete. A worker continues them before new jobs.</td><td><code>m_readyFibers</code></td></tr>
+				<tr><td>Thread fiber</td><td>The OS thread of a worker, converted to a fiber. It runs only at start and at stop.</td><td><code>m_pThreadFiber</code></td></tr>
+				<tr><td>Switch action</td><td>Work that the next fiber does after a switch, for the old fiber</td><td><code>FiberSwitchAction</code></td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="api">
+	<div class="wrap">
+		<h2>The API in four calls</h2>
+		<div class="tbl"><table>
+			<thead><tr><th>Call</th><th>What it does</th></tr></thead>
+			<tbody>
+				<tr><td><code>RunJobs(decls, count, &amp;pCounter)</code></td><td>Pushes the jobs to the job queue. Sets a new counter to the job count.</td></tr>
+				<tr><td><code>WaitForCounter(pCounter, target)</code></td><td>Waits until the counter is at the target or less. In a job, the fiber waits and the worker continues.</td></tr>
+				<tr><td><code>WaitForCounterAndFree(pCounter, target)</code></td><td>Waits, then gives the counter back to the pool</td></tr>
+				<tr><td><code>FreeCounter(pCounter)</code></td><td>Gives the counter back to the pool with no wait</td></tr>
+			</tbody>
+		</table></div>
+		<p>A typical use: make the job decls on the stack, start them, then wait. Chapter 13 explains this example in full.</p>
+		<div class="code"><header><span>Example only (do not implement): animate all objects</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. GameObject, Animate() and objectCount are not in the plan. They show the shape of the job code.</span>
+
+<span class="c">// Animation job: one object</span>
+<span class="k">void</span> AnimateObjectJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	GameObject* pObject = static_cast&lt;GameObject*&gt;(pParam);
+	pObject-&gt;Animate();
+}
+
+<span class="c">// Kicks one job for each object, then waits. The fiber sleeps and the worker runs other jobs.</span>
+<span class="c">// Call it from a job. From the main thread, WaitForCounterAndFree blocks the thread until the counter is 0.</span>
+<span class="k">void</span> AnimateAllObjects(JobSystem* pJobSystem, GameObject* pObjects)
+{
+	JobDecl jobDecls[objectCount]{};
+	<span class="k">for</span> (u32 objectIndex = 0; objectIndex &lt; objectCount; ++objectIndex)
+	{
+		jobDecls[objectIndex].m_pEntryPoint	= AnimateObjectJob;
+		jobDecls[objectIndex].m_pParam		= &amp;pObjects[objectIndex];
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(jobDecls, objectCount, &amp;pCounter))
+		<span class="k">return</span>;
+
+	pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0);
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="map">
+	<div class="wrap">
+		<h2>Read the map</h2>
+		<p>The map on the contents page shows all parts. Follow one job through it:</p>
+		<ol class="seq">
+			<li>The main thread on core 0 calls <code>RunJobs</code>. The jobs go into the job queue.</li>
+			<li>A worker takes a job from the queue. It runs the job on its current fiber.</li>
+			<li>If the job calls <code>WaitForCounter</code>, its fiber goes on the wait list of the counter. The worker takes a free fiber from the pool and continues on it.</li>
+			<li>When a job ends, its worker decrements the counter of that job. If the counter reaches the target of a fiber on the wait list, that fiber moves to the ready queue.</li>
+			<li>A worker takes ready fibers before new jobs. The fiber continues its job after <code>WaitForCounter</code>.</li>
+		</ol>
+		<p>The magenta route in the map is the only way that jobs wait for each other. There are no other sync objects in jobs.</p>
+	</div>
+</section>
+
+<section id="sources">
+	<div class="wrap">
+		<h2>What comes from each source</h2>
+		<p>The API and the main loop come from Persson. Persson took the API from Naughty Dog, so the two agree on most points. The table shows each point where they differ, and the choice of this plan.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Item</th><th>Persson (2017)</th><th>Naughty Dog (2015)</th><th>This plan</th></tr></thead>
+			<tbody>
+				<tr><td>API</td><td><code>run_jobs</code>, <code>wait_for_counter</code>, <code>wait_for_counter_no_fiber</code></td><td><code>RunJobs</code>, <code>WaitForCounter</code>, <code>WaitForCounterAndFree</code></td><td><code>RunJobs</code>, <code>WaitForCounter</code>, <code>WaitForCounterAndFree</code>, <code>FreeCounter</code></td></tr>
+				<tr><td>Job queues</td><td>1, FIFO</td><td>3: Low, Normal, High</td><td>1, FIFO</td></tr>
+				<tr><td>Fiber stacks</td><td>1 size</td><td>128 × 64 KiB and 32 × 512 KiB</td><td>128 × 128 KiB</td></tr>
+				<tr><td>Fibers that wait</td><td>One sleeping fiber queue. Workers check it before each job.</td><td>A wait list on each counter. The job at the target wakes them.</td><td>Wait list on each counter, then a ready queue</td></tr>
+				<tr><td>Worker threads</td><td>Count only</td><td>6, each locked to a core</td><td>L, each locked to a core</td></tr>
+				<tr><td>Main thread</td><td>No special thread after boot</td><td>I/O and system threads outside the workers</td><td>System thread on the first core, with worker 0</td></tr>
+				<tr><td>Queue lock</td><td>Spin lock over an atomic bool</td><td>Adaptive mutex: spin, then a system call</td><td><code>AdaptiveLock</code></td></tr>
+				<tr><td>Memory</td><td>All fixed at boot</td><td>Tagged heap, FrameParams</td><td>All fixed at Initialize. No tagged heap.</td></tr>
+				<tr><td>Fiber-safe TLS</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>A separate cpp file and MSVC <code>/GT</code></td></tr>
+				<tr><td>Job mutex, fiber names</td><td>Not in the post</td><td>Yes</td><td>Phases 5 and 4</td></tr>
+			</tbody>
+		</table></div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>A job is a function and one parameter. Worker threads run jobs from one queue.</li>
+				<li>Each job runs inside a fiber. A job that waits gives its worker to other jobs.</li>
+				<li>A counter counts the jobs of one <code>RunJobs</code> call that did not end yet.</li>
+				<li>Fibers that wait are on the wait list of their counter. Fibers that can continue are in the ready queue.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>A job waits for 10 child jobs. What does its worker thread do during the wait?</summary><p>It runs other jobs on a different fiber. The fiber of the job that waits stays on the wait list of the counter, with its stack and registers.</p></details>
+			<details><summary>What value does the counter have after RunJobs with 10 jobs, and after 4 of them end?</summary><p>10 after <code>RunJobs</code>, and 6 after 4 jobs end. Each job that ends decrements it by 1.</p></details>
+			<details><summary>Why does a worker take a ready fiber before a new job?</summary><p>A ready fiber holds a job that already started. If it continues first, its work ends sooner, and its fiber goes back to the pool sooner.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><span></span><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter02WaitAndResume.html"><small>Next · Chapter 2</small>One wait, step by step</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>
