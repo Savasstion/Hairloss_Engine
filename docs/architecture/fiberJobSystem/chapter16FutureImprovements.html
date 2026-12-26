@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Future improvements · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Future improvements. Why the plan has one job queue, and what a later job scheduler must keep.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 16 of 16 · Later phases</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 16 of 16</div><h1>Future improvements</h1><p class="lead">This plan uses one FIFO job queue on purpose. This chapter tells why, where the job system uses the queue, and what a different job scheduler must keep if it replaces the queue later. The design of that scheduler is future work. It is not in this plan.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell why the plan has one job queue and not three priority queues</li><li>name the four places where the job system uses the job queue</li><li>list the rules that a later job scheduler must obey</li></ul></div></div></div>
+<main>
+<section id="why">
+	<div class="wrap">
+		<h2>Why one queue first</h2>
+		<p>The Naughty Dog job system has three job queues: high, normal and low priority. A worker takes a high job first. This plan does not use that design. It uses one FIFO queue, as in the job system of Tobias Persson.</p>
+		<p>The reason is simple: make the job system simple and correct first, then expand it. The hard parts of a fiber job system are the waits, the switch rule and the wake-ups. Chapters 10 to 12 show them. Each queue that you add gives more orders of events to think about and to test. With one queue, the tests of chapter 14 cover the full system.</p>
+		<ul>
+			<li><b>Priorities need data.</b> To select the priority of a job, you must know which jobs make the frame late. Only a profiler can tell you this, and Tracy comes in phase 4.</li>
+			<li><b>Priorities give new problems.</b> A low job can wait for a long time if high jobs always come. A high job can wait for a low job that it needs. You must find a rule for each problem.</li>
+			<li><b>One queue is easy to replace.</b> The job system uses the job queue in four places only. A later scheduler changes those places and keeps all other code.</li>
+		</ul>
+		<p>So the plan is: one FIFO queue now. When a profile shows a need, design a different scheduler, for example priority queues or one queue for each worker. Do that design then, with the data from the profile.</p>
+	</div>
+</section>
+
+<section id="uses">
+	<div class="wrap">
+		<h2>Where the job system uses the queue</h2>
+		<p>Only <code>jobSystem.cpp</code> uses <code>m_jobQueue</code>. The ready queue, the free fiber queue and the free counter queue are different queues. A scheduler does not change them.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Function</th><th>Use</th><th>Chapter</th></tr></thead>
+			<tbody>
+				<tr><td><code>RunJobs</code></td><td>Pushes each job. If the queue is full, it logs, wakes all workers and spins.</td><td>10</td></tr>
+				<tr><td><code>TryRunNextJob</code></td><td>Pops the next job on a worker.</td><td>10</td></tr>
+				<tr><td><code>HasWork</code></td><td>Checks that the queue is empty before a worker sleeps.</td><td>12</td></tr>
+				<tr><td><code>Initialize</code>, <code>Release</code>, <code>Clear</code></td><td>Create, free and reset the queue.</td><td>9</td></tr>
+			</tbody>
+		</table></div>
+		<p>The worker loop, the waits, <code>FinishJob</code>, the counters and the job mutex do not touch the job queue. They see only jobs that already run on a fiber.</p>
+	</div>
+</section>
+
+<section id="rules">
+	<div class="wrap">
+		<h2>What a later scheduler must keep</h2>
+		<p>The rest of the job system expects these rules from the job queue. Each scheduler that replaces it must obey them. If it does not, the system can lose a job, or a worker can sleep while a job waits.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Rule</th><th>Reason</th></tr></thead>
+			<tbody>
+				<tr><td>A push is safe on all threads: workers, jobs, the main thread and other threads.</td><td>Jobs start child jobs, and the main thread starts the frame job.</td></tr>
+				<tr><td>Each job goes to one worker, one time.</td><td>A job that runs two times decrements its counter two times. <code>FinishJob</code> then logs "Counter was already 0".</td></tr>
+				<tr><td>The empty check in <code>HasWork</code> sees each push that came before the seq_cst fence in <code>WakeWorkers</code>.</td><td><code>SleepUntilWork</code> uses this check to prevent a lost wake-up (chapter 12). If it is wrong, a worker sleeps while a job waits.</td></tr>
+				<tr><td>No push or pop blocks the thread. A push can fail when the scheduler is full.</td><td>A worker must never block. <code>RunJobs</code> keeps its spin and its warning for a full queue.</td></tr>
+				<tr><td>All memory comes from <code>Initialize</code>. After it, nothing allocates.</td><td>The allocators are not thread-safe (chapter 13).</td></tr>
+				<tr><td>A job that waits for a long time must run in the end.</td><td>A frame job that never runs stops the game.</td></tr>
+				<tr><td>The worker loop still takes a ready fiber before a new job.</td><td>A ready fiber holds a job that already started. If it runs first, jobs end and fibers come back to the pool (chapter 11).</td></tr>
+				<tr><td>New <code>JobDecl</code> members use 0 as the default.</td><td>The engine brace-initializes each desc. Then all current <code>RunJobs</code> calls stay correct with no change.</td></tr>
+			</tbody>
+		</table></div>
+		<p>All tests of chapter 14 must also pass with the new scheduler, with no change to the tests.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>One FIFO queue is a decision: make the system simple and correct first, then expand it.</li>
+				<li>Priorities need data from a profiler, and they bring new problems.</li>
+				<li>The job system uses the job queue in four places only, all in <code>jobSystem.cpp</code>.</li>
+				<li>A later scheduler must obey the same rules. The most important rule keeps the empty check correct for <code>SleepUntilWork</code>.</li>
+				<li>The design of a later scheduler is future work, with data from a profile.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does this plan not start with the three priority queues of Naughty Dog?</summary><p>To keep the first version simple and correct. Each queue adds orders of events to test, and the priorities need data from a profiler that comes in phase 4.</p></details>
+			<details><summary>A later scheduler has one queue for each worker, but its empty check looks only at the queue of the current worker. What goes wrong?</summary><p>A worker can see its own queue empty and sleep, while a job waits in a different queue. If the worker of that queue also sleeps, nobody runs the job. This is a lost wake-up.</p></details>
+			<details><summary>Why must new JobDecl members use 0 as the default?</summary><p>Each <code>JobDecl</code> is brace-initialized, so a member that the code does not set is 0. With 0 as the default, the current code stays correct.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter15JobMutex.html"><small>Previous · Chapter 15</small>Job mutex</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="appendixFullCode.html"><small>Next · Appendix</small>All planned files</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

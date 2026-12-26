@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adaptive lock · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Adaptive lock. A lock that spins for a short time, then waits in the OS. Why a plain spin lock is not safe here.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 4 of 16 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 16</div><h1>Adaptive lock</h1><p class="lead">All queues and counters of the job system use one small lock. This chapter explains why a plain spin lock is not safe here, and how AdaptiveLock spins first and then waits in the OS.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what goes wrong when the OS stops the holder of a spin lock</li><li>read the three lock states</li><li>follow Lock and Unlock line by line</li><li>tell why one fiber can lock and a different fiber can unlock</li></ul></div></div></div>
+<main>
+<section id="why">
+	<div class="wrap">
+		<h2>Why not a plain spin lock</h2>
+		<p>A spin lock is one atomic flag. A thread that wants the lock reads the flag again and again until it is free. This is fast when the holder unlocks soon. But the OS can stop the holder at any time, for example to run a different thread on its core. Then the other threads spin for all of that time and do no work.</p>
+		<p>In this plan, the main thread and worker 0 share core 0. Look at this case:</p>
+		<ol class="seq">
+			<li>Worker 0 locks the job queue for a pop.</li>
+			<li>The main thread wakes up. The OS stops worker 0 and runs the main thread on core 0.</li>
+			<li>The main thread calls <code>RunJobs</code>, which needs the job queue lock.</li>
+			<li>With a spin lock, the main thread spins on core 0. Worker 0 cannot unlock, because it cannot run on core 0. The spin continues until the OS stops the main thread at the end of its time slice.</li>
+		</ol>
+		<p>Naughty Dog saw deadlocks of this type, because their workers are locked to cores. Their fix: spin for a short time, then wait in the OS. A thread that waits in the OS gives its core to other threads, so the holder can continue and unlock. <code>AdaptiveLock</code> does the same with one atomic <code>u32</code>.</p>
+	</div>
+</section>
+
+<section id="states">
+	<div class="wrap">
+		<h2>Three states</h2>
+		<figure class="lockfig">
+			<svg viewBox="0 0 820 230" role="img" aria-label="Lock states. State 0 is unlocked. Lock changes 0 to 1. After 256 tries, a thread sets the state to 2 and waits in the OS. Unlock sets 0, and if the old state was 2, it wakes one waiter.">
+				<defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+				<rect class="box" x="20" y="70" width="190" height="80" rx="10"/>
+				<text x="40" y="104" font-size="28" font-weight="800">0</text><text class="t" x="70" y="102">unlocked</text>
+				<rect class="box" x="315" y="70" width="190" height="80" rx="10"/>
+				<text x="335" y="104" font-size="28" font-weight="800">1</text><text class="t" x="365" y="102">locked</text>
+				<rect class="box" x="610" y="70" width="190" height="80" rx="10" style="stroke:var(--route);stroke-width:2.6"/>
+				<text x="630" y="104" font-size="28" font-weight="800">2</text><text class="t" x="660" y="96">locked,</text><text class="t" x="660" y="116">waiters</text>
+				<path class="ln" d="M210 92H311" marker-end="url(#ah2)"/>
+				<text class="s" x="260" y="82" text-anchor="middle">Lock: 0 → 1</text>
+				<path class="ln" d="M505 92H606" marker-end="url(#ah2)"/>
+				<text class="s" x="555" y="66" text-anchor="middle">256 tries failed:</text>
+				<text class="s" x="555" y="84" text-anchor="middle">set 2, OS wait</text>
+				<path class="ln" d="M410 150V196H115V154" marker-end="url(#ah2)"/>
+				<text class="s" x="262" y="190" text-anchor="middle">Unlock: set 0</text>
+				<path class="ln" d="M705 150V214H115" marker-end="url(#ah2)"/>
+				<text class="s" x="410" y="226" text-anchor="middle">Unlock: set 0, then wake one waiter</text>
+			</svg>
+			<figcaption>A thread that wakes sets the state to 2 again, because more threads can wait. Unlock calls the OS only if the old state was 2.</figcaption>
+		</figure>
+		<ul>
+			<li><b>0, unlocked.</b> No thread holds the lock.</li>
+			<li><b>1, locked.</b> A thread holds the lock, and no thread waits in the OS. Unlock does not call the OS.</li>
+			<li><b>2, locked, waiters.</b> A thread holds the lock, and at least one thread can wait in the OS. Unlock must wake one waiter.</li>
+		</ul>
+		<p>State 1 is the fast case. Most locks in the job system last a few instructions, so most unlocks find state 1 and cost one atomic exchange.</p>
+	</div>
+</section>
+
+<section id="code">
+	<div class="wrap">
+		<h2>The code</h2>
+		<div class="code"><header><span>src/sync/syncDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// AdaptiveLock</span>
+<span class="k">constexpr</span> u32 adaptiveLockSpinCount = 256;	<span class="c">// CpuPause loops before the OS wait</span></code></pre></div>
+		<div class="code"><header><span>src/sync/adaptiveLock.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Lock for short sections. It spins first, then waits in the OS until an unlock.</span>
+<span class="c">// m_state: 0 = unlocked, 1 = locked, 2 = locked and a thread can wait in the OS.</span>
+<span class="c">// No thread owns it. Because of this, one thread or fiber can lock it, and a different one can unlock it.</span>
+<span class="c">// Lock(): if the OS stops the holder, the other threads do not spin for all of that time. They wait in the OS.</span>
+<span class="c">// Lock(): do not wait for a counter while you hold it. The job system is the only exception.</span>
+<span class="k">class</span> AdaptiveLock
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_state;
+
+	AdaptiveLock();
+	~AdaptiveLock();
+	AdaptiveLock(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
+	AdaptiveLock&amp; <span class="k">operator</span>=(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	<span class="k">void</span> Lock();
+	b8 TryLock();
+	<span class="k">void</span> Unlock();
+};</code></pre></div>
+		<h3>Lock</h3>
+		<p>The spin part reads the state first, and tries the compare-exchange only if the state is 0. A read does not take the cache line from the holder, so the spin costs less. <code>compare_exchange_weak</code> changes 0 to 1 only if the state is still 0.</p>
+		<p>After 256 failed tries, the thread sets the state to 2 with <code>exchange</code>. If the old state was 0, the lock was free, and the thread now holds it in state 2. If not, the thread waits in the OS with <code>wait(2)</code> until an unlock changes the state. On win64, <code>std::atomic::wait</code> is <code>WaitOnAddress</code>.</p>
+		<p>A thread that wakes always writes 2, not 1. It cannot know if more threads wait. State 2 can cause one unlock to call the OS with no waiter. This costs a little time, but no wake-up is lost.</p>
+		<div class="code"><header><span>src/sync/adaptiveLock.cpp: Lock</span><button type="button">Copy</button></header><pre><code><span class="c">// Spins for adaptiveLockSpinCount tries, because most holders unlock soon.</span>
+<span class="c">// Then it sets the state to 2 and waits in the OS (std::atomic wait). Unlock() wakes one waiter.</span>
+<span class="c">// A thread that wakes sets the state to 2 again, because more threads can wait.</span>
+<span class="k">void</span> AdaptiveLock::Lock()
+{
+	<span class="c">// Spin</span>
+	<span class="k">for</span> (u32 spinIndex = 0; spinIndex &lt; adaptiveLockSpinCount; ++spinIndex)
+	{
+		u32 expectedState = 0;
+		<span class="k">if</span> (m_state.load(std::memory_order_relaxed) == 0 &amp;&amp; m_state.compare_exchange_weak(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed))
+		{
+			<span class="k">return</span>;
+		}
+
+		CpuPause();
+	}
+
+	<span class="c">// OS wait</span>
+	<span class="k">while</span> (m_state.exchange(2, std::memory_order_acquire) != 0)
+	{
+		m_state.wait(2, std::memory_order_relaxed);
+	}
+}</code></pre></div>
+		<h3>Unlock and TryLock</h3>
+		<p><code>Unlock</code> writes 0. If the old state was 2, it wakes one waiter. <code>TryLock</code> tries one time and does not wait. The acquire order on lock and the release order on unlock make sure that the next holder sees all writes of the last holder.</p>
+		<div class="code"><header><span>src/sync/adaptiveLock.cpp: Unlock</span><button type="button">Copy</button></header><pre><code><span class="c">// Wakes one waiter only if a thread can wait in the OS</span>
+<span class="k">void</span> AdaptiveLock::Unlock()
+{
+	<span class="k">if</span> (m_state.exchange(0, std::memory_order_release) == 2)
+	{
+		m_state.notify_one();
+	}
+}</code></pre></div>
+		<div class="code"><header><span>src/sync/adaptiveLock.cpp: TryLock</span><button type="button">Copy</button></header><pre><code>b8 AdaptiveLock::TryLock()
+{
+	u32 expectedState = 0;
+
+	<span class="k">return</span> m_state.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
+}</code></pre></div>
+		<h3>No owner</h3>
+		<p>The lock does not record which thread holds it. Because of this, one thread or fiber can lock it, and a different one can unlock it. An OS mutex cannot do this. The job system needs it in one place: a fiber that waits locks a counter, and the next fiber on that worker unlocks it. Chapter 10 explains this switch rule.</p>
+	</div>
+</section>
+
+<section id="rules">
+	<div class="wrap">
+		<h2>Rules</h2>
+		<ul>
+			<li>Use the lock only for short sections: queue pushes and pops, and the wait list of a counter.</li>
+			<li>Do not call <code>WaitForCounter</code> while you hold the lock. The fiber can stop with the lock held, and other workers then wait for a fiber that cannot continue.</li>
+			<li>For long sections in jobs, phase 5 adds a job mutex. Chapter 14 shows its design.</li>
+		</ul>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>AdaptiveLock TryLock Fails While Locked</li>
+				<li>AdaptiveLock Protects A Shared Value: 4 threads, 100 000 increments each</li>
+				<li>AdaptiveLock Waits In The OS While The Holder Keeps It: state 2 while 3 threads wait</li>
+				<li>AdaptiveLock Unlocks On A Different Thread</li>
+			</ul>
+		</div>
+		<div class="code"><header><span>tests/syncTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+TEST_CASE(<span class="s">"AdaptiveLock TryLock Fails While Locked"</span>, <span class="s">"[sync]"</span>)
+{
+	AdaptiveLock lock;
+
+	REQUIRE(lock.TryLock());
+	REQUIRE(!lock.TryLock());
+
+	lock.Unlock();
+	REQUIRE(lock.TryLock());
+
+	lock.Unlock();
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Protects A Shared Value"</span>, <span class="s">"[sync]"</span>)
+{
+	<span class="k">constexpr</span> u32 threadCount		= 4;
+	<span class="k">constexpr</span> u32 incrementCount	= 100000;
+
+	AdaptiveLock lock;
+	u64 sharedValue = 0;
+
+	std::thread threads[threadCount];
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread = std::thread([&amp;lock, &amp;sharedValue]()
+		{
+			<span class="k">for</span> (u32 incrementIndex = 0; incrementIndex &lt; incrementCount; ++incrementIndex)
+			{
+				lock.Lock();
+				++sharedValue;
+				lock.Unlock();
+			}
+		});
+	}
+
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(sharedValue == static_cast&lt;u64&gt;(threadCount) * incrementCount);
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Waits In The OS While The Holder Keeps It"</span>, <span class="s">"[sync]"</span>)
+{
+	<span class="k">constexpr</span> u32 threadCount = 3;
+
+	AdaptiveLock lock;
+	u32 sharedValue = 0;
+
+	<span class="c">// The main thread holds the lock much longer than the spin</span>
+	lock.Lock();
+
+	std::thread threads[threadCount];
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread = std::thread([&amp;lock, &amp;sharedValue]()
+		{
+			lock.Lock();
+			++sharedValue;
+			lock.Unlock();
+		});
+	}
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+	<span class="c">// State 2: one or more threads wait in the OS</span>
+	REQUIRE(lock.m_state.load() == 2);
+	REQUIRE(sharedValue == 0);
+
+	lock.Unlock();
+	<span class="k">for</span> (std::thread&amp; thread : threads)
+	{
+		thread.join();
+	}
+
+	REQUIRE(sharedValue == threadCount);
+	REQUIRE(lock.m_state.load() == 0);
+}
+
+TEST_CASE(<span class="s">"AdaptiveLock Unlocks On A Different Thread"</span>, <span class="s">"[sync]"</span>)
+{
+	AdaptiveLock lock;
+	lock.Lock();
+
+	std::thread unlockThread([&amp;lock]()
+	{
+		lock.Unlock();
+	});
+
+	unlockThread.join();
+
+	REQUIRE(lock.TryLock());
+	lock.Unlock();
+}</code></pre></div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>A thread that waits for the lock spins 256 times, then waits in the OS and gives its core away.</li>
+				<li>Unlock calls the OS only in state 2.</li>
+				<li>No thread owns the lock, so a different fiber can unlock it.</li>
+				<li>Hold the lock only for a few instructions, and never across a wait.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does a thread that wakes write 2 and not 1?</summary><p>More threads can wait in the OS. If the thread writes 1, its unlock does not call the OS, and those threads sleep with no wake-up.</p></details>
+			<details><summary>Why does the spin loop read the state before the compare-exchange?</summary><p>A compare-exchange takes the cache line for writes, also when it fails. A read shares the line. So the holder and the other threads slow each other down less.</p></details>
+			<details><summary>Worker 0 holds the lock, and the main thread on the same core wants it. What happens?</summary><p>The main thread spins 256 times, then waits in the OS. The OS then runs worker 0 again on core 0. Worker 0 unlocks and wakes the main thread.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03BaseCode.html"><small>Previous · Chapter 3</small>Base code and module layout</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter05MpmcQueue.html"><small>Next · Chapter 5</small>The queue</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

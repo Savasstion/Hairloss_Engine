@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waits on a counter · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Waits on a counter. WaitForCounter, FinishJob and the wait list. Waits on the main thread. An empty fiber pool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 11 of 16 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 11 of 16</div><h1>Waits on a counter</h1><p class="lead">A wait is the center of the design. This chapter shows WaitForCounter, FinishJob and the wait list code. It also shows a wait outside the job system, the return of a counter to the pool, and an empty fiber pool.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow WaitForCounter in a job, step by step</li><li>tell why the counter lock makes a lost wake-up impossible</li><li>follow FinishJob as it removes fibers from the wait list</li><li>tell when the job system aborts because of an empty fiber pool</li></ul></div></div></div>
+<main>
+<section id="wait">
+	<div class="wrap">
+		<h2>WaitForCounter in a job</h2>
+		<ol class="seq">
+			<li><b>Fast path.</b> If the counter is already at the target or less, return.</li>
+			<li><b>Not a worker.</b> On the main thread or another thread outside the job system, block in the OS (below).</li>
+			<li><b>Next fiber.</b> Take the next fiber: a free fiber, or a ready fiber. Do this before the lock, because it can spin.</li>
+			<li><b>Lock and check again.</b> Lock the counter. If the value reached the target in the meantime, unlock, give back the next fiber and return.</li>
+			<li><b>Go on the list.</b> Write the target and the old first fiber into the entry of this fiber. Make this fiber the first on the list.</li>
+			<li><b>Switch.</b> Set the switch action <code>UNLOCK_COUNTER</code> and switch to the next fiber. The counter stays locked.</li>
+			<li><b>Continue.</b> Later, a worker switches back to this fiber. <code>SwitchToPoolFiber</code> does the switch action of that worker, and <code>WaitForCounter</code> returns.</li>
+		</ol>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WaitForCounter</span><button type="button">Copy</button></header><pre><code><span class="c">// Waits until the counter value is targetValue or less.</span>
+<span class="c">// In a job: the fiber goes on the wait list of the counter, and the worker continues on a different fiber. No thread blocks.</span>
+<span class="c">// The wait list has no limit: it links the fibers through m_pFiberWaiters.</span>
+<span class="c">// On other threads: the thread blocks with std::atomic::wait.</span>
+<span class="c">// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it. You can hold a JobMutex.</span>
+b8 JobSystem::WaitForCounter(JobCounter* pCounter, <span class="k">const</span> u32 targetValue)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		DebugLogError(
+			<span class="s">"{}: Counter is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (pCounter-&gt;GetValue() &lt;= targetValue)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">if</span> (!IsWorkerThread())
+	{
+		<span class="k">return</span> WaitForCounterOnThread(pCounter, targetValue);
+	}
+
+	<span class="c">// Take the next fiber before the lock, so that the lock is short</span>
+	b8 isReadyFiber = <span class="k">false</span>;
+	<span class="k">const</span> u32 nextFiberIndex = AcquireNextFiber(isReadyFiber);
+
+	pCounter-&gt;m_lock.Lock();
+	<span class="k">if</span> (pCounter-&gt;GetValue() &lt;= targetValue)
+	{
+		pCounter-&gt;m_lock.Unlock();
+		ReturnNextFiber(nextFiberIndex, isReadyFiber);
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Add this fiber to the front of the wait list</span>
+	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	<span class="k">const</span> u32 currentFiberIndex	= workerState.m_currentFiberIndex;
+
+	m_pFiberWaiters[currentFiberIndex] = JobWaiter
+	{
+		targetValue,
+		pCounter-&gt;m_firstWaiterFiberIndex
+	};
+
+	pCounter-&gt;m_firstWaiterFiberIndex = currentFiberIndex;
+
+	<span class="c">// The next fiber unlocks the counter. Only then can FinishJob see this fiber and resume it.</span>
+	workerState.m_switchAction		= FiberSwitchAction::UNLOCK_COUNTER;
+	workerState.m_pSwitchCounter	= pCounter;
+
+	SwitchToPoolFiber(nextFiberIndex);
+
+	<span class="c">// Resumed by a worker, possibly a different one: the counter reached the target</span>
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+		<h3>No lost wake-up</h3>
+		<p>Two things must not occur at the same time: "check the value, then go on the list" in the waiter, and "decrement, then read the list" in <code>FinishJob</code>. If they mix, the waiter can go on the list after <code>FinishJob</code> read it. Then nobody moves the waiter, and its job never continues.</p>
+		<p>The counter lock stops this. <code>WaitForCounter</code> reads the value again under the lock. <code>FinishJob</code> decrements under the same lock. So the waiter either sees the new value and does not wait, or it is on the list before the decrement. The lock stays held until the next fiber unlocks it after the switch. Only then can <code>FinishJob</code> see the waiter, and by then its registers are saved.</p>
+	</div>
+</section>
+
+<section id="finish">
+	<div class="wrap">
+		<h2>FinishJob</h2>
+		<p><code>TryRunNextJob</code> calls <code>FinishJob</code> after each job. Under the counter lock, it decrements the counter and walks the wait list one time. Each fiber whose target is the new value or more leaves the list and goes to the ready queue. Each other fiber stays.</p>
+		<figure class="fig">
+			<svg viewBox="0 0 760 210" role="img" aria-label="Wait list before and after FinishJob sets the counter from 3 to 2. Before: fiber 7 with target 2, fiber 3 with target 0 and fiber 9 with target 2. After: fibers 7 and 9 are in the ready queue, and fiber 3 stays on the list.">
+				<defs><marker id="fl" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+				<text class="h" x="20" y="24">Before: value 3 → 2</text>
+				<rect class="box" x="20" y="38" width="96" height="48" rx="8"/><text class="t" x="34" y="68">first</text>
+				<path class="ln" d="M116 62H150" marker-end="url(#fl)"/>
+				<rect class="box" x="154" y="38" width="120" height="48" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="168" y="58">fiber 7</text><text class="s" x="168" y="78">target 2</text>
+				<path class="ln" d="M274 62H308" marker-end="url(#fl)"/>
+				<rect class="box" x="312" y="38" width="120" height="48" rx="8"/><text class="t" x="326" y="58">fiber 3</text><text class="s" x="326" y="78">target 0</text>
+				<path class="ln" d="M432 62H466" marker-end="url(#fl)"/>
+				<rect class="box" x="470" y="38" width="120" height="48" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="484" y="58">fiber 9</text><text class="s" x="484" y="78">target 2</text>
+				<text class="s" x="604" y="68">end</text>
+				<text class="h" x="20" y="132">After</text>
+				<rect class="box" x="20" y="146" width="96" height="48" rx="8"/><text class="t" x="34" y="176">first</text>
+				<path class="ln" d="M116 170H308" marker-end="url(#fl)"/>
+				<rect class="box" x="312" y="146" width="120" height="48" rx="8"/><text class="t" x="326" y="166">fiber 3</text><text class="s" x="326" y="186">target 0</text>
+				<text class="s" x="446" y="176">end</text>
+				<rect class="box" x="520" y="140" width="220" height="60" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="534" y="162">ready queue</text>
+				<circle class="rf" cx="550" cy="182" r="11"/><text x="550" y="187" text-anchor="middle" font-size="12" font-weight="800" style="fill:#fff">7</text>
+				<circle class="rf" cx="580" cy="182" r="11"/><text x="580" y="187" text-anchor="middle" font-size="12" font-weight="800" style="fill:#fff">9</text>
+			</svg>
+			<figcaption>The new value is 2. Fibers 7 and 9 wait for 2, so they go to the ready queue. Fiber 3 waits for 0, so it stays. Most waits use target 0.</figcaption>
+		</figure>
+		<p><b>How the walk removes an item.</b> <code>pLink</code> points to the link that holds the current fiber: first the head of the list, then the <code>m_nextFiberIndex</code> of the last fiber that stays. To remove a fiber, the code writes its next index into <code>*pLink</code>. It does not move <code>pLink</code>, because the next fiber is now in the same link.</p>
+		<p><b>Order of the last steps.</b> A fiber leaves the list before the push to the ready queue, because after the push it can continue and use its entry again. If threads outside the job system wait, <code>notify_all</code> wakes them. The unlock comes next. After the unlock, the code does not use the counter, because a waiter can free it now. Then it wakes one worker for each ready fiber.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: FinishJob</span><button type="button">Copy</button></header><pre><code><span class="c">// Decrements the counter of a finished job. Then it resumes the fibers and threads that wait for the new value.</span>
+<span class="c">// All work on the counter is under its lock, the decrement too. FreeCounter takes the same lock.</span>
+<span class="c">// Because of this, a waiter that sees the new value cannot free and reuse the counter while this function uses it.</span>
+<span class="c">// The wait list is under the counter lock. A waiter adds itself under the same lock, so no wake-up is lost.</span>
+<span class="c">// Cost: O(fibers on the wait list).</span>
+<span class="c">// The decrement and m_externalWaiterCount use seq_cst, so that a blocked thread always sees the change.</span>
+<span class="k">void</span> JobSystem::FinishJob(JobCounter* pCounter)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		<span class="k">return</span>;
+	}
+
+	pCounter-&gt;m_lock.Lock();
+
+	<span class="k">const</span> u32 oldValue = pCounter-&gt;m_value.fetch_sub(1);
+	<span class="k">const</span> u32 newValue = oldValue - 1;
+
+	<span class="c">// More finished jobs than RunJobs counted</span>
+	<span class="k">if</span> (oldValue == 0)
+	{
+		LogError(
+			<span class="s">"{}: Counter {} was already 0"</span>,
+			__FUNCTION__,
+			pCounter-&gt;m_poolIndex
+		);
+	}
+
+	<span class="c">// Fibers on the wait list. pLink points to the link that holds the current fiber.</span>
+	u32 readyFiberCount = 0;
+	u32* pLink = &amp;pCounter-&gt;m_firstWaiterFiberIndex;
+	<span class="k">while</span> (*pLink != invalidFiberIndex)
+	{
+		<span class="k">const</span> u32 fiberIndex	= *pLink;
+		JobWaiter&amp; waiter		= m_pFiberWaiters[fiberIndex];
+		<span class="k">if</span> (newValue &gt; waiter.m_targetValue)
+		{
+			pLink = &amp;waiter.m_nextFiberIndex;
+			<span class="k">continue</span>;
+		}
+
+		<span class="c">// Ready: remove it before the push. After the push, the fiber can resume and use its entry again.</span>
+		*pLink					= waiter.m_nextFiberIndex;
+		waiter.m_nextFiberIndex	= invalidFiberIndex;
+
+		PushToPool(m_readyFibers, fiberIndex);
+		++readyFiberCount;
+	}
+
+	<span class="c">// Threads outside the job system</span>
+	<span class="k">if</span> (pCounter-&gt;m_externalWaiterCount.load() &gt; 0)
+	{
+		pCounter-&gt;m_value.notify_all();
+	}
+
+	pCounter-&gt;m_lock.Unlock();
+
+	<span class="c">// Do not use pCounter after the unlock: a waiter can free it now</span>
+	<span class="k">if</span> (readyFiberCount &gt; 0)
+	{
+		WakeWorkers(readyFiberCount);
+	}
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="thread">
+	<div class="wrap">
+		<h2>A wait outside the job system</h2>
+		<p>The main thread has no fiber, so it cannot go on a wait list. It adds itself to <code>m_externalWaiterCount</code>, then blocks with <code>std::atomic::wait</code> on the counter value. <code>FinishJob</code> calls <code>notify_all</code> only if this count is not 0, so that a normal decrement does not call the OS.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WaitForCounterOnThread</span><button type="button">Copy</button></header><pre><code><span class="c">// Blocks a thread outside the job system until the counter value is targetValue or less</span>
+b8 JobSystem::WaitForCounterOnThread(JobCounter* pCounter, <span class="k">const</span> u32 targetValue)
+{
+	pCounter-&gt;m_externalWaiterCount.fetch_add(1);
+
+	u32 value = pCounter-&gt;m_value.load();
+	<span class="k">while</span> (value &gt; targetValue)
+	{
+		pCounter-&gt;m_value.wait(value);
+		value = pCounter-&gt;m_value.load();
+	}
+
+	<span class="c">// Last use of the counter. After it, FreeCounter can free the counter.</span>
+	pCounter-&gt;m_externalWaiterCount.fetch_sub(1);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="free">
+	<div class="wrap">
+		<h2>Give a counter back</h2>
+		<p>The code that called <code>RunJobs</code> owns the counter. It gives the counter back with <code>WaitForCounterAndFree</code> or <code>FreeCounter</code>. <code>FreeCounter</code> checks, under the lock, that the value is 0 and that no fiber waits. The lock also makes sure that the last <code>FinishJob</code> is complete. Then it waits until the threads outside the job system leave their wait. It clears the counter before the push, because after the push a different thread can take it.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WaitForCounterAndFree</span><button type="button">Copy</button></header><pre><code><span class="c">// Waits, then gives the counter back to the pool. Only one waiter can free a counter.</span>
+b8 JobSystem::WaitForCounterAndFree(JobCounter*&amp; pCounter, <span class="k">const</span> u32 targetValue)
+{
+	<span class="k">if</span> (!WaitForCounter(pCounter, targetValue))
+	{
+		DebugLogError(
+			<span class="s">"{}: Wait failed, counter is not freed"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> FreeCounter(pCounter);
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: FreeCounter</span><button type="button">Copy</button></header><pre><code><span class="c">// Gives the counter back to the pool and sets the pointer to nullptr.</span>
+<span class="c">// Fails if the counter value is not 0 or if fibers wait for it.</span>
+<span class="c">// The lock makes sure that the last FinishJob is complete. Then it waits until the threads outside the job system leave their wait.</span>
+<span class="c">// They leave soon, because the value is 0. Free a counter only when no other code can start a wait on it.</span>
+b8 JobSystem::FreeCounter(JobCounter*&amp; pCounter)
+{
+	<span class="k">if</span> (!pCounter)
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	pCounter-&gt;m_lock.Lock();
+	<span class="k">const</span> b8 isIdle = pCounter-&gt;GetValue() == 0 &amp;&amp; pCounter-&gt;m_firstWaiterFiberIndex == invalidFiberIndex;
+	pCounter-&gt;m_lock.Unlock();
+
+	<span class="k">if</span> (!isIdle)
+	{
+		DebugLogError(
+			<span class="s">"{}: Counter is still in use"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">while</span> (pCounter-&gt;m_externalWaiterCount.load() &gt; 0)
+	{
+		CpuPause();
+	}
+
+	<span class="c">// Clear before the push: after the push, a different thread can take the counter</span>
+	<span class="k">const</span> u32 poolIndex = pCounter-&gt;m_poolIndex;
+	pCounter-&gt;Clear();
+	pCounter = <span class="k">nullptr</span>;
+
+	PushToPool(m_freeCounters, poolIndex);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="pool">
+	<div class="wrap">
+		<h2>When no fiber is free</h2>
+		<p>Each wait needs a next fiber. <code>AcquireNextFiber</code> takes a free fiber first. If none is free, it takes a ready fiber: that fiber continues its own job, and it does the switch action of this worker. If both queues are empty, the worker logs one time and spins, because jobs on other workers can free a fiber or make one ready.</p>
+		<p><b>Deadlock.</b> <code>m_fiberWaitWorkerCount</code> counts the workers that spin here with no fiber. Only a worker outside this count can free a fiber or make one ready. So if all workers are in the count and both queues are empty, no job can end again. <code>AcquireNextFiber</code> asks for 4096 of these results in a row, then logs and aborts. The fix is more fibers, or fewer jobs that wait at the same time.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: AcquireNextFiber</span><button type="button">Copy</button></header><pre><code><span class="c">// Takes the next fiber for a wait: a free fiber first, then a ready fiber.</span>
+<span class="c">// A ready fiber continues its own job after the switch, and it does the switch action of this worker.</span>
+<span class="c">// If both queues are empty, it logs one time and spins. Jobs on other workers can free or ready a fiber.</span>
+<span class="c">// m_fiberWaitWorkerCount counts only workers that hold no fiber. A worker leaves the count before it pops.</span>
+<span class="c">// If all workers are in the count and both queues stay empty, no job can run again. Then it logs and aborts.</span>
+<span class="c">// Fix: increase the fiber count, or make fewer jobs wait at the same time.</span>
+u32 JobSystem::AcquireNextFiber(b8&amp; isReadyFiber)
+{
+	u32 fiberIndex	= invalidFiberIndex;
+	isReadyFiber	= <span class="k">false</span>;
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (m_freeFibers.TryPop(fiberIndex))
+	{
+		<span class="k">return</span> fiberIndex;
+	}
+
+	m_fiberWaitWorkerCount.fetch_add(1);
+
+	b8 isEmptyLogged		= <span class="k">false</span>;
+	u32 deadlockCheckCount	= 0;
+	<span class="k">while</span> (<span class="k">true</span>)
+	{
+		<span class="k">if</span> (!m_freeFibers.IsEmpty() || !m_readyFibers.IsEmpty())
+		{
+			m_fiberWaitWorkerCount.fetch_sub(1);
+
+			<span class="k">if</span> (m_freeFibers.TryPop(fiberIndex))
+			{
+				<span class="k">return</span> fiberIndex;
+			}
+
+			<span class="k">if</span> (m_readyFibers.TryPop(fiberIndex))
+			{
+				isReadyFiber = <span class="k">true</span>;
+
+				<span class="k">return</span> fiberIndex;
+			}
+
+			<span class="c">// A different worker took the fiber first</span>
+			m_fiberWaitWorkerCount.fetch_add(1);
+			deadlockCheckCount = 0;
+
+			<span class="k">continue</span>;
+		}
+
+		<span class="k">if</span> (!isEmptyLogged)
+		{
+			LogWarning(
+				<span class="s">"{}: Fiber pool is empty, spinning"</span>,
+				__FUNCTION__
+			);
+
+			isEmptyLogged = <span class="k">true</span>;
+		}
+
+		deadlockCheckCount = IsFiberPoolDeadlocked() ? deadlockCheckCount + 1 : 0;
+		<span class="k">if</span> (deadlockCheckCount &gt;= fiberDeadlockConfirmCount)
+		{
+			LogError(
+				<span class="s">"{}: Fiber pool deadlock. All {} workers wait for a fiber, and no fiber is free or ready. Fiber count: {}"</span>,
+				__FUNCTION__,
+				m_workerThreadCount,
+				m_fiberCount
+			);
+
+			std::abort();
+		}
+
+		CpuPause();
+	}
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: IsFiberPoolDeadlocked</span><button type="button">Copy</button></header><pre><code><span class="c">// True if all workers spin in AcquireNextFiber with no fiber, and the free and ready queues are empty.</span>
+<span class="c">// Only a worker outside the count can free or ready a fiber. So, when this is true, it stays true.</span>
+<span class="c">// AcquireNextFiber still asks for fiberDeadlockConfirmCount results in a row.</span>
+b8 JobSystem::IsFiberPoolDeadlocked() <span class="k">const</span>
+{
+	<span class="k">if</span> (m_fiberWaitWorkerCount.load() != m_workerThreadCount)
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	std::atomic_thread_fence(std::memory_order_seq_cst);
+
+	<span class="k">return</span> m_freeFibers.IsEmpty() &amp;&amp; m_readyFibers.IsEmpty();
+}</code></pre></div>
+		<p>If <code>WaitForCounter</code> does not need its next fiber after all, <code>ReturnNextFiber</code> gives it back. A ready fiber goes back to the ready queue, because its job must continue.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: ReturnNextFiber</span><button type="button">Copy</button></header><pre><code><span class="c">// Gives back a fiber from AcquireNextFiber that the wait did not use.</span>
+<span class="c">// A ready fiber goes back to the ready queue, because its job must continue.</span>
+<span class="k">void</span> JobSystem::ReturnNextFiber(<span class="k">const</span> u32 fiberIndex, <span class="k">const</span> b8 isReadyFiber)
+{
+	<span class="k">if</span> (!isReadyFiber)
+	{
+		ReleaseFiberToPool(fiberIndex);
+
+		<span class="k">return</span>;
+	}
+
+	PushToPool(m_readyFibers, fiberIndex);
+	WakeWorkers(1);
+}</code></pre></div>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>Job System Waits Inside Jobs: parent jobs wait for child jobs</li>
+				<li>Job System Stress Waits: 200 rounds of 32 parents with 16 children</li>
+				<li>Job System Lets Many Fibers Wait For One Counter: 64 fibers on one wait list with two targets</li>
+				<li>Job System Waits With An Empty Fiber Pool: 4 fibers, a wait spins until a fiber is ready</li>
+				<li>Job System Runs Jobs From Main Thread: a wait on a thread outside the job system</li>
+			</ul>
+		</div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>A waiter checks the value again under the counter lock, and <code>FinishJob</code> decrements under the same lock.</li>
+				<li>The counter stays locked across the switch. The next fiber unlocks it.</li>
+				<li><code>FinishJob</code> walks the wait list one time and moves each fiber at its target to the ready queue.</li>
+				<li>Threads outside the job system block in the OS on the counter value.</li>
+				<li>If all workers wait for a fiber and none can come, the job system aborts.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why does WaitForCounter take its next fiber before it locks the counter?</summary><p>The fiber pool can be empty, and then <code>AcquireNextFiber</code> spins. A spin with the counter locked blocks <code>FinishJob</code> on that counter, and that job may be the one that frees a fiber.</p></details>
+			<details><summary>In FinishJob, why is the decrement under the lock, and not before it?</summary><p>A waiter checks the value under the lock. If the decrement occurs outside the lock, the waiter can read the old value, then go on the list after <code>FinishJob</code> read the list. That waiter is then never moved.</p></details>
+			<details><summary>Why does FinishJob not touch the counter after the unlock?</summary><p>After the unlock, a fiber that continues can call <code>FreeCounter</code>. The counter then goes back to the pool, and a different <code>RunJobs</code> can use it.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10WorkerLoop.html"><small>Previous · Chapter 10</small>The worker loop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12IdleWorkers.html"><small>Next · Chapter 12</small>Idle workers</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

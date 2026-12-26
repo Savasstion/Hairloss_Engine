@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job mutex · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Job mutex. Phase 5: a mutex for long sections in jobs. The fiber waits, not the worker. The direct hand-off to the next fiber.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 15 of 16 · Later phases</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 15 of 16</div><h1>Job mutex</h1><p class="lead">A JobMutex protects a long section in jobs. If a different job holds it, the fiber waits on a wait list, and the worker runs other jobs. This is phase 5 of the roadmap. The code is planned and tested, but phases 1 to 4 come first.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell when to use a JobMutex and when to use an AdaptiveLock</li><li>follow LockJobMutex in a job, step by step</li><li>tell why UnlockJobMutex gives the mutex directly to the next fiber</li><li>tell how a thread outside the job system waits for a job mutex</li></ul></div></div></div>
+<main>
+<section id="why">
+	<div class="wrap">
+		<h2>Why a second lock</h2>
+		<p>Until now, the plan has one lock: the <code>AdaptiveLock</code> of chapter 4. It is good for short sections, such as a push to a queue. For a long section, it has two problems:</p>
+		<ul>
+			<li>A job that waits for it spins, then blocks its worker thread in the OS. While the worker is blocked, its core runs no jobs.</li>
+			<li>A job must not call <code>WaitForCounter</code> while it holds it (chapter 13). If the fiber stops with the lock held, other workers wait for a fiber that cannot continue.</li>
+		</ul>
+		<p>Some work must hold a lock for a long time. An example is a cache that a job fills, and the fill needs a child job. A <code>JobMutex</code> lets the jobs that wait for it stop as fibers, the same as a wait on a counter. The worker of each such job takes the next job. Naughty Dog uses the same idea in its job system (GDC 2015).</p>
+		<p class="note"><b>Example only.</b> This code is not part of the plan. Do not implement it. <code>ClipCache</code>, <code>IsClipInCache</code>, <code>AddClip</code> and <code>DecodeClipJob</code> only show the shape of the code.</p>
+		<div class="code"><header><span>Example only (do not implement): a cache that many jobs share</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. Not part of the plan. ClipCache, IsClipInCache, AddClip and DecodeClipJob show the shape of the code.</span>
+
+<span class="c">// Cache of animation clips that many jobs share</span>
+<span class="c">// m_mutex: protects m_pClipIds and m_clipCount. A job can wait for a counter while it holds it.</span>
+<span class="k">struct</span> ClipCache
+{
+	JobMutex m_mutex;
+	u32* m_pClipIds;
+	u32 m_clipCount;
+};
+
+<span class="c">// Clip to add to the cache</span>
+<span class="k">struct</span> ClipLoadParam
+{
+	ClipCache* m_pCache;
+	u32 m_clipId;
+};
+
+<span class="c">// Adds the clip to the cache one time. Other jobs that want the cache wait as fibers. Their workers run other jobs.</span>
+<span class="k">void</span> AddClipToCacheJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	ClipLoadParam* pLoadParam	= static_cast&lt;ClipLoadParam*&gt;(pParam);
+	ClipCache* pCache			= pLoadParam-&gt;m_pCache;
+
+	<span class="k">if</span> (!pJobSystem-&gt;LockJobMutex(&amp;pCache-&gt;m_mutex))
+	{
+		<span class="k">return</span>;
+	}
+
+	<span class="k">if</span> (!IsClipInCache(pCache, pLoadParam-&gt;m_clipId))
+	{
+		<span class="c">// You can wait for a counter while you hold the job mutex</span>
+		JobDecl decodeDecl{ DecodeClipJob, pLoadParam, <span class="s">"DecodeClipJob"</span> };
+		JobCounter* pCounter = <span class="k">nullptr</span>;
+		<span class="k">if</span> (pJobSystem-&gt;RunJobs(&amp;decodeDecl, 1, &amp;pCounter) &amp;&amp; pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0))
+		{
+			AddClip(pCache, pLoadParam-&gt;m_clipId);
+		}
+	}
+
+	pJobSystem-&gt;UnlockJobMutex(&amp;pCache-&gt;m_mutex);
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="data">
+	<div class="wrap">
+		<h2>The data</h2>
+		<p>A <code>JobMutex</code> is a small object that the user owns. It is not in a pool, like a counter. Put it in the data that it protects, or create it with <code>NewObject</code>.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Member</th><th>What it holds</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_lockState</code></td><td>0 = unlocked, 1 = locked. An atomic, so that a lock with no wait is one compare-exchange, and so that threads outside the job system can wait on it.</td></tr>
+				<tr><td><code>m_lock</code></td><td>An <code>AdaptiveLock</code>. It protects the wait list and the waiter count. Each user holds it for a few instructions only.</td></tr>
+				<tr><td><code>m_firstWaiterFiberIndex</code>, <code>m_lastWaiterFiberIndex</code></td><td>The two ends of the wait list. New fibers go to the end, so the first fiber that waits is the first fiber that gets the mutex.</td></tr>
+				<tr><td><code>m_externalWaiterCount</code></td><td>Threads outside the job system that wait for the mutex.</td></tr>
+			</tbody>
+		</table></div>
+		<p>The wait list uses the <code>JobWaiter</code> entries of the job system (chapter 8). A fiber waits for one thing at a time: a counter or a job mutex. So one entry for each fiber is still enough. The mutex does not use <code>m_targetValue</code>.</p>
+		<div class="code"><header><span>src/jobSystem/jobMutex.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Mutex for long sections in jobs. If a different job holds it, the fiber waits, not the worker.</span>
+<span class="c">// JobSystem::LockJobMutex(), TryLockJobMutex() and UnlockJobMutex() use it. Only JobSystem changes the members.</span>
+<span class="c">// m_lockState: 0 = unlocked, 1 = locked. Unlock gives a locked mutex directly to the first fiber on the wait list.</span>
+<span class="c">// m_lock: protects the wait list and m_externalWaiterCount. A fiber that waits keeps it locked during its switch. The next fiber unlocks it.</span>
+<span class="c">// Wait list: FIFO, linked through JobSystem::m_pFiberWaiters. invalidFiberIndex if no fiber waits.</span>
+<span class="c">// m_externalWaiterCount: threads outside the job system that block in LockJobMutex</span>
+<span class="c">// No owner: a job can lock it on one worker and unlock it on a different worker after a wait.</span>
+<span class="c">// Not recursive: a job that locks it two times waits for itself forever.</span>
+<span class="c">// Destroy it only when it is unlocked and nothing waits for it. Release() logs an error if not.</span>
+<span class="k">class</span> JobMutex
+{
+<span class="k">public</span>:
+	std::atomic&lt;u32&gt; m_lockState;
+	AdaptiveLock m_lock;
+	u32 m_firstWaiterFiberIndex;	<span class="c">// first fiber on the wait list</span>
+	u32 m_lastWaiterFiberIndex;		<span class="c">// last fiber on the wait list</span>
+	u32 m_externalWaiterCount;
+
+	JobMutex();
+	~JobMutex();
+	JobMutex(<span class="k">const</span> JobMutex&amp;) = <span class="k">delete</span>;
+	JobMutex&amp; <span class="k">operator</span>=(<span class="k">const</span> JobMutex&amp;) = <span class="k">delete</span>;
+	b8 Clear();
+	b8 Release();
+
+	b8 IsLocked() <span class="k">const</span>;
+};</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobMutex.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "jobSystemIncludes.h"</span>
+
+JobMutex::JobMutex()
+{
+	Clear();
+}
+
+JobMutex::~JobMutex()
+{
+	Release();
+}
+
+b8 JobMutex::Clear()
+{
+	m_lockState.store(0, std::memory_order_relaxed);
+	m_lock.Clear();
+	m_firstWaiterFiberIndex	= invalidFiberIndex;
+	m_lastWaiterFiberIndex	= invalidFiberIndex;
+	m_externalWaiterCount	= 0;
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// Logs an error if a job holds the mutex or waits for it. Then it clears the mutex.</span>
+<span class="c">// It frees nothing. The fibers on the wait list are lost.</span>
+b8 JobMutex::Release()
+{
+	m_lock.Lock();
+	<span class="k">const</span> b8 isInUse = IsLocked() || m_firstWaiterFiberIndex != invalidFiberIndex || m_externalWaiterCount &gt; 0;
+	m_lock.Unlock();
+
+	<span class="k">if</span> (isInUse)
+	{
+		LogError(
+			<span class="s">"{}: Job mutex is still locked or has waiters"</span>,
+			__FUNCTION__
+		);
+
+		Clear();
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	Clear();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}
+
+<span class="c">// A snapshot: a different job can lock or unlock it immediately after</span>
+b8 JobMutex::IsLocked() <span class="k">const</span>
+{
+	<span class="k">return</span> m_lockState.load(std::memory_order_acquire) != 0;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="lock">
+	<div class="wrap">
+		<h2>LockJobMutex in a job</h2>
+		<ol class="seq">
+			<li><b>Fast path.</b> Try a compare-exchange from 0 to 1. If it works, the job holds the mutex. This is the normal case, and it does not touch <code>m_lock</code>.</li>
+			<li><b>Not a worker.</b> On the main thread or another thread outside the job system, block in the OS (below).</li>
+			<li><b>Next fiber.</b> Take the next fiber before the lock, because <code>AcquireNextFiber</code> can spin.</li>
+			<li><b>Lock and try again.</b> Lock <code>m_lock</code> and try the compare-exchange again. If the holder unlocked in the meantime, unlock, give back the next fiber and return.</li>
+			<li><b>Go on the list.</b> Put this fiber at the end of the wait list.</li>
+			<li><b>Switch.</b> Set the new switch action <code>UNLOCK_JOB_MUTEX</code> and switch to the next fiber. <code>m_lock</code> stays locked.</li>
+			<li><b>Continue.</b> Later, <code>UnlockJobMutex</code> gives the mutex to this fiber and puts it in the ready queue. A worker resumes it, and <code>LockJobMutex</code> returns. The job now holds the mutex.</li>
+		</ol>
+		<p>Steps 3 to 7 are the same as in <code>WaitForCounter</code> (chapter 11). Only the list and the condition are different.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: LockJobMutex</span><button type="button">Copy</button></header><pre><code><span class="c">// Locks the job mutex. Fast path: one compare-exchange if the mutex is unlocked.</span>
+<span class="c">// In a job: if a different job holds the mutex, the fiber goes to the end of the wait list. The worker continues on a different fiber.</span>
+<span class="c">// UnlockJobMutex() gives the mutex directly to the first fiber on the list. So, when the fiber resumes, it holds the mutex.</span>
+<span class="c">// On other threads: the thread blocks with std::atomic::wait.</span>
+<span class="c">// The job can resume on a different worker. Do not hold an AdaptiveLock when you call it.</span>
+b8 JobSystem::LockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// Fast path</span>
+	<span class="k">if</span> (TryLockJobMutex(pMutex))
+	{
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="k">if</span> (!IsWorkerThread())
+	{
+		<span class="k">return</span> LockJobMutexOnThread(pMutex);
+	}
+
+	<span class="c">// Take the next fiber before the lock, so that the lock is short</span>
+	b8 isReadyFiber = <span class="k">false</span>;
+	<span class="k">const</span> u32 nextFiberIndex = AcquireNextFiber(isReadyFiber);
+
+	pMutex-&gt;m_lock.Lock();
+	<span class="k">if</span> (TryLockJobMutex(pMutex))
+	{
+		pMutex-&gt;m_lock.Unlock();
+		ReturnNextFiber(nextFiberIndex, isReadyFiber);
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Add this fiber to the end of the wait list</span>
+	WorkerState&amp; workerState	= m_pWorkerStates[GetCurrentWorkerIndex()];
+	<span class="k">const</span> u32 currentFiberIndex	= workerState.m_currentFiberIndex;
+
+	m_pFiberWaiters[currentFiberIndex] = JobWaiter
+	{
+		0,
+		invalidFiberIndex
+	};
+
+	<span class="k">if</span> (pMutex-&gt;m_lastWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_firstWaiterFiberIndex = currentFiberIndex;
+	}
+	<span class="k">else</span>
+	{
+		m_pFiberWaiters[pMutex-&gt;m_lastWaiterFiberIndex].m_nextFiberIndex = currentFiberIndex;
+	}
+
+	pMutex-&gt;m_lastWaiterFiberIndex = currentFiberIndex;
+
+	<span class="c">// The next fiber unlocks the wait list. Only then can UnlockJobMutex see this fiber and resume it.</span>
+	workerState.m_switchAction		= FiberSwitchAction::UNLOCK_JOB_MUTEX;
+	workerState.m_pSwitchJobMutex	= pMutex;
+
+	SwitchToPoolFiber(nextFiberIndex);
+
+	<span class="c">// Resumed by a worker, possibly a different one: this job holds the mutex</span>
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: TryLockJobMutex</span><button type="button">Copy</button></header><pre><code><span class="c">// Locks the job mutex only if it is unlocked. It never waits.</span>
+b8 JobSystem::TryLockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	u32 expectedState = 0;
+
+	<span class="k">return</span> pMutex-&gt;m_lockState.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
+}</code></pre></div>
+		<h3>No lost wake-up</h3>
+		<p>The risk is the same as for a counter. A fiber must not go on the list after the holder looked at the list and found it empty. Then nobody gives the mutex to that fiber.</p>
+		<p><code>m_lock</code> stops this. The fiber tries the compare-exchange again under <code>m_lock</code>, and <code>UnlockJobMutex</code> reads the list under the same lock. So the fiber either gets the mutex, or it is on the list before the holder reads the list. The next fiber unlocks <code>m_lock</code> after the switch, so the holder cannot resume the fiber before its registers are saved.</p>
+		<p>The fast path does not use <code>m_lock</code>, but this is safe. <code>m_lockState</code> becomes 0 only when the wait list is empty. So a fast-path lock can never take the mutex in front of a fiber that waits.</p>
+		<p>The worker loop gets one new case for the switch action:</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: RunSwitchAction (changed)</span><button type="button">Copy</button></header><pre><code><span class="c">// Does the work that the previous fiber left on this worker. The previous fiber is now fully switched out.</span>
+<span class="c">// Only after this point can a different worker resume or reuse that fiber.</span>
+<span class="k">void</span> JobSystem::RunSwitchAction()
+{
+	WorkerState&amp; workerState = m_pWorkerStates[GetCurrentWorkerIndex()];
+
+	<span class="k">switch</span> (workerState.m_switchAction)
+	{
+	<span class="k">case</span> FiberSwitchAction::FREE_FIBER:
+		ReleaseFiberToPool(workerState.m_switchFiberIndex);
+		<span class="k">break</span>;
+	<span class="k">case</span> FiberSwitchAction::UNLOCK_COUNTER:
+		<span class="k">if</span> (!workerState.m_pSwitchCounter)
+		{
+			LogError(
+				<span class="s">"{}: Worker {} has UNLOCK_COUNTER but no counter"</span>,
+				__FUNCTION__,
+				workerState.m_workerIndex
+			);
+
+			<span class="k">break</span>;
+		}
+
+		workerState.m_pSwitchCounter-&gt;m_lock.Unlock();
+		<span class="k">break</span>;
+	<span class="k">case</span> FiberSwitchAction::UNLOCK_JOB_MUTEX:
+		<span class="k">if</span> (!workerState.m_pSwitchJobMutex)
+		{
+			LogError(
+				<span class="s">"{}: Worker {} has UNLOCK_JOB_MUTEX but no job mutex"</span>,
+				__FUNCTION__,
+				workerState.m_workerIndex
+			);
+
+			<span class="k">break</span>;
+		}
+
+		workerState.m_pSwitchJobMutex-&gt;m_lock.Unlock();
+		<span class="k">break</span>;
+	<span class="k">default</span>:
+		<span class="k">break</span>;
+	}
+
+	workerState.m_switchAction		= FiberSwitchAction::NONE;
+	workerState.m_switchFiberIndex	= invalidFiberIndex;
+	workerState.m_pSwitchCounter	= <span class="k">nullptr</span>;
+	workerState.m_pSwitchJobMutex	= <span class="k">nullptr</span>;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="unlock">
+	<div class="wrap">
+		<h2>UnlockJobMutex and the hand-off</h2>
+		<p><code>UnlockJobMutex</code> locks <code>m_lock</code> and looks at the wait list.</p>
+		<ul>
+			<li><b>No fiber waits.</b> It sets <code>m_lockState</code> to 0. If threads outside the job system wait, it wakes them.</li>
+			<li><b>A fiber waits.</b> It removes the first fiber from the list. <code>m_lockState</code> stays 1, because the mutex now belongs to that fiber. After the unlock of <code>m_lock</code>, it pushes the fiber to the ready queue and wakes one worker.</li>
+		</ul>
+		<figure class="fig">
+			<svg viewBox="0 0 760 230" role="img" aria-label="Wait list of a job mutex before and after an unlock. Before: fiber 2 holds the mutex, and fibers 4 and 6 wait. After: the mutex stays locked and fiber 4 holds it. Fiber 4 is in the ready queue, and fiber 6 still waits.">
+				<defs><marker id="ml" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+				<text class="h" x="20" y="24">Before: fiber 2 calls UnlockJobMutex</text>
+				<rect class="box" x="20" y="38" width="150" height="56" rx="8"/><text class="t" x="34" y="60">locked</text><text class="s" x="34" y="82">holder: fiber 2</text>
+				<rect class="box" x="210" y="42" width="96" height="48" rx="8"/><text class="t" x="224" y="72">first</text>
+				<path class="ln" d="M306 66H340" marker-end="url(#ml)"/>
+				<rect class="box" x="344" y="42" width="120" height="48" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="358" y="72">fiber 4</text>
+				<path class="ln" d="M464 66H498" marker-end="url(#ml)"/>
+				<rect class="box" x="502" y="42" width="120" height="48" rx="8"/><text class="t" x="516" y="72">fiber 6</text>
+				<text class="s" x="636" y="72">end</text>
+				<text class="h" x="20" y="142">After</text>
+				<rect class="box" x="20" y="156" width="150" height="56" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="34" y="178">locked</text><text class="s" x="34" y="200">holder: fiber 4</text>
+				<rect class="box" x="210" y="160" width="96" height="48" rx="8"/><text class="t" x="224" y="190">first</text>
+				<path class="ln" d="M306 184H340" marker-end="url(#ml)"/>
+				<rect class="box" x="344" y="160" width="120" height="48" rx="8"/><text class="t" x="358" y="190">fiber 6</text>
+				<text class="s" x="478" y="190">end</text>
+				<rect class="box" x="530" y="154" width="210" height="60" rx="8" style="stroke:var(--route);stroke-width:2.4"/><text class="t" x="544" y="176">ready queue</text>
+				<circle class="rf" cx="560" cy="196" r="11"/><text x="560" y="201" text-anchor="middle" font-size="12" font-weight="800" style="fill:#fff">4</text>
+			</svg>
+			<figcaption>The mutex does not become unlocked. Fiber 4 gets it while it is still in the ready queue. When a worker resumes fiber 4, its <code>LockJobMutex</code> returns at once.</figcaption>
+		</figure>
+		<p><b>Why a direct hand-off.</b> If the unlock only sets the state to 0 and wakes fiber 4, a different job can take the mutex first with the fast path. Fiber 4 then must wait again, and this can occur again and again. With the hand-off, each fiber waits one time, in the order that the fibers came.</p>
+		<p><b>Order of the last steps.</b> The fiber leaves the list under <code>m_lock</code>. The push to the ready queue comes after the unlock. This is safe, because the fiber is off the list and fully switched out. After the unlock, the function does not use the mutex, because the new holder can destroy it then.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: UnlockJobMutex</span><button type="button">Copy</button></header><pre><code><span class="c">// Unlocks the job mutex. Call it only from the job or the thread that holds it.</span>
+<span class="c">// If a fiber waits, the mutex stays locked and goes to that fiber. The fiber goes to the ready queue.</span>
+<span class="c">// The direct hand-off makes sure that a different job cannot take the mutex first. So a fiber does not wait two times.</span>
+<span class="c">// If no fiber waits, the mutex unlocks and the threads outside the job system wake up. A job can still take it before them.</span>
+<span class="c">// The function does not use the mutex after the wait list unlock. The new holder can destroy it then.</span>
+b8 JobSystem::UnlockJobMutex(JobMutex* pMutex)
+{
+	<span class="k">if</span> (!pMutex)
+	{
+		DebugLogError(
+			<span class="s">"{}: Job mutex is nullptr"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	pMutex-&gt;m_lock.Lock();
+
+	<span class="k">if</span> (!pMutex-&gt;IsLocked())
+	{
+		pMutex-&gt;m_lock.Unlock();
+
+		LogError(
+			<span class="s">"{}: Job mutex is not locked"</span>,
+			__FUNCTION__
+		);
+
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="c">// No fiber waits: unlock</span>
+	<span class="k">const</span> u32 readyFiberIndex = pMutex-&gt;m_firstWaiterFiberIndex;
+	<span class="k">if</span> (readyFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_lockState.store(0, std::memory_order_release);
+		<span class="k">if</span> (pMutex-&gt;m_externalWaiterCount &gt; 0)
+		{
+			pMutex-&gt;m_lockState.notify_all();
+		}
+
+		pMutex-&gt;m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	<span class="c">// Hand-off: remove the first fiber. m_lockState stays 1.</span>
+	JobWaiter&amp; waiter						= m_pFiberWaiters[readyFiberIndex];
+	pMutex-&gt;m_firstWaiterFiberIndex			= waiter.m_nextFiberIndex;
+	waiter.m_nextFiberIndex					= invalidFiberIndex;
+	<span class="k">if</span> (pMutex-&gt;m_firstWaiterFiberIndex == invalidFiberIndex)
+	{
+		pMutex-&gt;m_lastWaiterFiberIndex = invalidFiberIndex;
+	}
+
+	pMutex-&gt;m_lock.Unlock();
+
+	<span class="c">// Do not use pMutex after the unlock. The fiber is off the list and fully switched out, so the push is safe here.</span>
+	PushToPool(m_readyFibers, readyFiberIndex);
+	WakeWorkers(1);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="thread">
+	<div class="wrap">
+		<h2>A lock outside the job system</h2>
+		<p>The main thread has no fiber, so it cannot go on the wait list. Under <code>m_lock</code>, it adds itself to <code>m_externalWaiterCount</code>. Then it unlocks <code>m_lock</code> and blocks with <code>std::atomic::wait</code> while <code>m_lockState</code> is 1. <code>UnlockJobMutex</code> reads the count under the same lock, so no wake-up is lost.</p>
+		<p>The hand-off goes only to fibers. If no fiber waits, the unlock sets the state to 0 and wakes the threads. A job can then take the mutex before a thread, and the thread waits again. Because of this, do not let the main thread wait for a job mutex that many jobs use all the time.</p>
+		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: LockJobMutexOnThread</span><button type="button">Copy</button></header><pre><code><span class="c">// Blocks a thread outside the job system until it holds the job mutex.</span>
+<span class="c">// The thread counts itself as a waiter under the wait list lock. UnlockJobMutex() reads the count under the same lock, so no wake-up is lost.</span>
+<span class="c">// A job can take the mutex between the wake-up and the next try. Then the thread waits again.</span>
+b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
+{
+	pMutex-&gt;m_lock.Lock();
+	++pMutex-&gt;m_externalWaiterCount;
+
+	<span class="k">while</span> (!TryLockJobMutex(pMutex))
+	{
+		pMutex-&gt;m_lock.Unlock();
+		pMutex-&gt;m_lockState.wait(1, std::memory_order_acquire);
+		pMutex-&gt;m_lock.Lock();
+	}
+
+	--pMutex-&gt;m_externalWaiterCount;
+	pMutex-&gt;m_lock.Unlock();
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+	</div>
+</section>
+
+<section id="compare">
+	<div class="wrap">
+		<h2>Which lock to use</h2>
+		<div class="tbl"><table>
+			<thead><tr><th></th><th><code>AdaptiveLock</code></th><th><code>JobMutex</code></th></tr></thead>
+			<tbody>
+				<tr><td>What waits</td><td>The worker thread: spin, then an OS wait</td><td>The fiber. The worker runs other jobs.</td></tr>
+				<tr><td>Cost with no wait</td><td>One atomic operation to lock, one to unlock</td><td>One compare-exchange to lock. The unlock also locks <code>m_lock</code>.</td></tr>
+				<tr><td>Cost with a wait</td><td>Spins, then an OS wait</td><td>Two fiber switches, and one pool fiber while the fiber waits</td></tr>
+				<tr><td>Wait for a counter while you hold it</td><td>No</td><td>Yes</td></tr>
+				<tr><td>Use it for</td><td>Short sections: queues, counters, small lists</td><td>Long sections in jobs</td></tr>
+			</tbody>
+		</table></div>
+		<h3>Rules for a job mutex</h3>
+		<div class="tbl"><table>
+			<thead><tr><th>Rule</th><th>Reason</th></tr></thead>
+			<tbody>
+				<tr><td>Lock each job mutex one time only. Do not lock it again in the same job.</td><td>It is not recursive. The job waits for itself, and its fiber never continues.</td></tr>
+				<tr><td>If a job locks two job mutexes, lock them in the same order in all jobs.</td><td>Job A holds X and waits for Y, and job B holds Y and waits for X. Then both wait forever. Nothing finds this deadlock.</td></tr>
+				<tr><td>Call <code>UnlockJobMutex</code> only from the job or the thread that holds the mutex.</td><td>The mutex has no owner, so it cannot find a wrong unlock. It finds only an unlock of a mutex that is not locked.</td></tr>
+				<tr><td>Do not call <code>LockJobMutex</code> while you hold an <code>AdaptiveLock</code>.</td><td>The fiber can stop with the adaptive lock held, as for a counter wait.</td></tr>
+				<tr><td>Count the fibers that wait for job mutexes in the fiber limit of chapter 13.</td><td>Each fiber on a wait list holds one pool fiber.</td></tr>
+				<tr><td>Destroy a job mutex only when it is unlocked and nothing waits for it.</td><td>The fibers on its wait list are lost. <code>Release</code> logs an error.</td></tr>
+			</tbody>
+		</table></div>
+		<p>The job can unlock the mutex on a different worker than the one where it locked it. This is correct, because the mutex belongs to the job, not to a thread. It is also the reason why an OS mutex cannot do this work.</p>
+	</div>
+</section>
+
+<section id="check">
+	<div class="wrap">
+		<h2>Tests</h2>
+		<p>The tests use the Linux test build of chapter 14. The results are in chapter 14.</p>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>Job Mutex Locks And Unlocks On The Main Thread: try-lock, lock, unlock, and a second unlock that fails</li>
+				<li>Job Mutex Protects A Section That Waits For A Counter: 64 jobs on 4 workers wait for a child job inside the section, and the main thread uses the section 64 times</li>
+				<li>Job Mutex Goes To The Fibers On Its Wait List In Order On One Worker: 8 fibers wait on one worker, then get the mutex in the order that they came</li>
+				<li>Job Mutex Blocks A Thread Outside The Job System: the main thread blocks until a job unlocks</li>
+			</ul>
+		</div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>A job that waits for a <code>JobMutex</code> stops as a fiber. Its worker runs other jobs.</li>
+				<li>A lock with no wait is one compare-exchange.</li>
+				<li><code>m_lock</code> stays locked across the switch, as the counter lock does. The next fiber unlocks it.</li>
+				<li>The unlock gives the mutex directly to the first fiber on the list, so each fiber waits one time.</li>
+				<li>A job can wait for a counter while it holds a <code>JobMutex</code>.</li>
+				<li>Threads outside the job system block in the OS, and jobs can take the mutex before them.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why can the fast path lock without m_lock, but the unlock cannot unlock without it?</summary><p>The lock only changes the state from 0 to 1, and the state is 0 only when no fiber waits. The unlock must read the wait list to find the next holder, and the list is under <code>m_lock</code>.</p></details>
+			<details><summary>What goes wrong if the unlock sets the state to 0 and only wakes the first fiber?</summary><p>A different job can take the mutex with the fast path before the woken fiber runs. That fiber must then wait again. With bad luck, one fiber can wait for a long time.</p></details>
+			<details><summary>Why is the wait list FIFO here, but the counter wait list is not?</summary><p>All fibers on a counter list can become ready at the same time, so the order is not important. Only one fiber at a time can get a mutex, so the order decides who waits for how long.</p></details>
+			<details><summary>A job holds a JobMutex and calls WaitForCounter. Its fiber resumes on a different worker. Who holds the mutex now?</summary><p>The same job. The mutex belongs to the job, not to a thread, so the job can unlock it on the new worker.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter14TestsAndRoadmap.html"><small>Previous · Chapter 14</small>Tests and roadmap</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter16FutureImprovements.html"><small>Next · Chapter 16</small>Future improvements</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

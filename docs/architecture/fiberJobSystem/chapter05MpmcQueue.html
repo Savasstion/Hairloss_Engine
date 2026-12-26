@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The queue · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: The queue. A ring buffer under the adaptive lock. The job queue and all pools use it.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 5 of 16 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 5 of 16</div><h1>The queue</h1><p class="lead">The job system has four queues: the job queue, the free fiber queue, the ready fiber queue and the free counter queue. All four are one class: a ring buffer under the adaptive lock.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>read the ring buffer with a pop index and a count</li><li>tell why the pool queues can never fail a push</li><li>tell when IsEmpty is safe to use</li></ul></div></div></div>
+<main>
+<section id="ring">
+	<div class="wrap">
+		<h2>A ring buffer</h2>
+		<p><code>MpmcQueue</code> means multi-producer, multi-consumer queue: many threads can push, and many threads can pop. Initialize allocates a fixed array of items. Nothing allocates after that.</p>
+		<p>Two numbers describe the content: <code>m_popIndex</code>, the slot of the oldest item, and <code>m_count</code>, the number of items. A pop reads the slot at the pop index and moves the index forward by 1. A push writes the slot at <code>(m_popIndex + m_count) % m_capacity</code>. The indices wrap around at the end of the array.</p>
+		<figure class="fig">
+			<svg viewBox="0 0 700 172" role="img" aria-label="Ring buffer with 8 slots. Slots 2 to 5 hold items A to D. The pop index is 2 and the count is 4, so the next push goes to slot 6.">
+				<defs><marker id="qa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+				<text class="s" x="76" y="44" text-anchor="middle">0</text>
+				<rect class="box" x="40" y="52" width="72" height="62" rx="6"/>
+				<text class="s" x="156" y="44" text-anchor="middle">1</text>
+				<rect class="box" x="120" y="52" width="72" height="62" rx="6"/>
+				<text class="s" x="236" y="44" text-anchor="middle">2</text>
+				<rect class="box" x="200" y="52" width="72" height="62" rx="6"/><rect class="tok" x="216" y="66" width="40" height="34" rx="5"/><text x="236" y="89" text-anchor="middle" font-weight="800" style="fill:#fff">A</text>
+				<text class="s" x="316" y="44" text-anchor="middle">3</text>
+				<rect class="box" x="280" y="52" width="72" height="62" rx="6"/><rect class="tok" x="296" y="66" width="40" height="34" rx="5"/><text x="316" y="89" text-anchor="middle" font-weight="800" style="fill:#fff">B</text>
+				<text class="s" x="396" y="44" text-anchor="middle">4</text>
+				<rect class="box" x="360" y="52" width="72" height="62" rx="6"/><rect class="tok" x="376" y="66" width="40" height="34" rx="5"/><text x="396" y="89" text-anchor="middle" font-weight="800" style="fill:#fff">C</text>
+				<text class="s" x="476" y="44" text-anchor="middle">5</text>
+				<rect class="box" x="440" y="52" width="72" height="62" rx="6"/><rect class="tok" x="456" y="66" width="40" height="34" rx="5"/><text x="476" y="89" text-anchor="middle" font-weight="800" style="fill:#fff">D</text>
+				<text class="s" x="556" y="44" text-anchor="middle">6</text>
+				<rect class="box" x="520" y="52" width="72" height="62" rx="6" style="stroke:var(--route);stroke-width:2.4;stroke-dasharray:6 4"/>
+				<text class="s" x="636" y="44" text-anchor="middle">7</text>
+				<rect class="box" x="600" y="52" width="72" height="62" rx="6"/>
+				<text class="s" x="4" y="44">slot</text>
+				<path class="ln" d="M236 140V118" marker-end="url(#qa)"/>
+				<text class="t" x="236" y="160" text-anchor="middle">m_popIndex = 2</text>
+				<path class="rt" d="M556 140V118" marker-end="url(#qa)" style="stroke:var(--route)"/>
+				<text class="t" x="556" y="160" text-anchor="middle">next push: (2 + 4) % 8 = 6</text>
+				<path class="ln" d="M200 22H432"/><text class="s" x="316" y="16" text-anchor="middle">m_count = 4</text>
+			</svg>
+			<figcaption>Items A to D are in the queue. TryPop gives A and sets the pop index to 3. TryPush writes slot 6. After slot 7, the next slot is 0.</figcaption>
+		</figure>
+	</div>
+</section>
+
+<section id="lock">
+	<div class="wrap">
+		<h2>One lock for each queue</h2>
+		<p>Each push and each pop locks the <code>AdaptiveLock</code> of the queue for a few instructions. Persson uses the same design. A lock-free queue is faster under heavy use, but it is harder to make correct. The lock makes each result exact:</p>
+		<ul>
+			<li><code>TryPush</code> returns false only if the queue is full.</li>
+			<li><code>TryPop</code> returns false only if the queue is empty.</li>
+		</ul>
+		<p>This matters for the pools. The free fiber queue has one slot for each fiber, and each fiber index is in the queue one time or not at all. So a push to the free fiber queue can fail only if an index is in the queue two times. That is a bug, and <code>PushToPool</code> then logs and aborts (chapter 9).</p>
+		<p><code>IsEmpty</code> and <code>GetCount</code> read the count with no lock. The value can be old when the caller uses it. Use them only to skip a <code>TryPop</code> that has no use, never to decide if an item is there.</p>
+	</div>
+</section>
+
+<section id="code">
+	<div class="wrap">
+		<h2>The code</h2>
+		<p>The class is a template, so all code is in the header. Look at <code>TryPush</code> and <code>TryPop</code>: lock, check the count, move one item, write the new count, unlock. Each failure path unlocks before it returns.</p>
+		<div class="code"><header><span>src/dataStruct/dataStructIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
+<span class="p">#include "../sync/syncIncludes.h"</span>
+
+<span class="p">#include "mpmcQueue.h"</span></code></pre></div>
+		<div class="code"><header><span>src/dataStruct/mpmcQueue.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="c">// Bounded multi-producer, multi-consumer FIFO queue. A fixed-size ring buffer under an AdaptiveLock.</span>
+<span class="c">// m_pAllocator: not owned. It must stay alive longer than the queue.</span>
+<span class="c">// Initialize(): allocates all items. Call it before other threads use the queue. After it, nothing allocates.</span>
+<span class="c">// TryPush(): returns false only if the queue is full. TryPop(): returns false only if the queue is empty.</span>
+<span class="c">// The lock makes the results exact. If the OS stops a thread in a push or a pop, the other threads spin, then wait in the OS.</span>
+<span class="c">// IsEmpty(), GetCount(): a snapshot with no lock. It can be old. Use it only to skip a TryPop() that has no use.</span>
+<span class="c">// Do not wait or switch fibers in a push or a pop.</span>
+<span class="c">// Example use: MpmcQueue&lt;u32&gt; freeFibers; freeFibers.Initialize(pAllocator, 128); freeFibers.TryPush(7);</span>
+<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
+<span class="k">class</span> MpmcQueue
+{
+<span class="k">public</span>:
+	CpuHeapAllocator* m_pAllocator;
+	T* m_pItems;
+	u32 m_capacity;
+	u32 m_popIndex;				<span class="c">// oldest item</span>
+	std::atomic&lt;u32&gt; m_count;	<span class="c">// written under m_lock</span>
+	AdaptiveLock m_lock;
+
+	MpmcQueue()
+	{
+		Clear();
+	}
+
+	~MpmcQueue()
+	{
+		Release();
+	}
+
+	MpmcQueue(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
+	MpmcQueue&amp; <span class="k">operator</span>=(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
+
+	b8 Clear()
+	{
+		m_pAllocator	= <span class="k">nullptr</span>;
+		m_pItems		= <span class="k">nullptr</span>;
+		m_capacity		= 0;
+		m_popIndex		= 0;
+		m_count.store(0, std::memory_order_relaxed);
+		m_lock.Clear();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 Release()
+	{
+		b8 isReleased = <span class="k">true</span>;
+		<span class="k">if</span> (m_pAllocator &amp;&amp; m_pItems)
+		{
+			isReleased = m_pAllocator-&gt;DeleteArray(m_pItems, m_capacity);
+			<span class="k">if</span> (!isReleased)
+			{
+				DebugLogError(
+					<span class="s">"{}: Item array deletion for {} items failed"</span>,
+					__FUNCTION__,
+					m_capacity
+				);
+			}
+		}
+
+		Clear();
+
+		<span class="k">return</span> isReleased;
+	}
+
+	b8 Initialize(CpuHeapAllocator* pAllocator, <span class="k">const</span> u32 capacity)
+	{
+		<span class="k">if</span> (m_pItems || !pAllocator || capacity == 0)
+		{
+			DebugLogError(
+				<span class="s">"{}: Needs an allocator, a capacity above 0 and no earlier Initialize. Capacity: {}"</span>,
+				__FUNCTION__,
+				capacity
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pItems = pAllocator-&gt;NewArray&lt;T&gt;(capacity);
+		<span class="k">if</span> (!m_pItems)
+		{
+			DebugLogError(
+				<span class="s">"{}: Item array allocation for {} items failed"</span>,
+				__FUNCTION__,
+				capacity
+			);
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pAllocator	= pAllocator;
+		m_capacity		= capacity;
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 TryPush(<span class="k">const</span> T&amp; value)
+	{
+		m_lock.Lock();
+
+		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
+		<span class="k">if</span> (count == m_capacity)
+		{
+			m_lock.Unlock();
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		m_pItems[(m_popIndex + count) % m_capacity] = value;
+		m_count.store(count + 1, std::memory_order_relaxed);
+
+		m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 TryPop(T&amp; outValue)
+	{
+		m_lock.Lock();
+
+		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
+		<span class="k">if</span> (count == 0)
+		{
+			m_lock.Unlock();
+
+			<span class="k">return</span> <span class="k">false</span>;
+		}
+
+		outValue	= m_pItems[m_popIndex];
+		m_popIndex	= (m_popIndex + 1) % m_capacity;
+		m_count.store(count - 1, std::memory_order_relaxed);
+
+		m_lock.Unlock();
+
+		<span class="k">return</span> <span class="k">true</span>;
+	}
+
+	b8 IsEmpty() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_count.load(std::memory_order_relaxed) == 0;
+	}
+
+	u32 GetCount() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_count.load(std::memory_order_relaxed);
+	}
+
+	u32 GetCapacity() <span class="k">const</span>
+	{
+		<span class="k">return</span> m_capacity;
+	}
+};</code></pre></div>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>MpmcQueue Pops In Push Order: FIFO order and wrap-around with capacity 6</li>
+				<li>MpmcQueue Rejects A Bad Initialize: capacity 0, no allocator, two calls</li>
+				<li>MpmcQueue Gives Each Value One Time With Many Threads: no lost value, no value two times</li>
+			</ul>
+		</div>
+		<div class="code"><header><span>tests/dataStructTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
+
+TEST_CASE(<span class="s">"MpmcQueue Pops In Push Order"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	<span class="c">// Capacity 6: any capacity above 0 is valid. Three laps move the pop index past the end.</span>
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
+
+	<span class="k">for</span> (u32 lapIndex = 0; lapIndex &lt; 3; ++lapIndex)
+	{
+		<span class="k">for</span> (u32 value = 0; value &lt; 6; ++value)
+		{
+			REQUIRE(queue.TryPush(lapIndex * 6 + value));
+		}
+
+		<span class="c">// Full</span>
+		REQUIRE(!queue.TryPush(99));
+		REQUIRE(queue.GetCount() == 6);
+
+		<span class="k">for</span> (u32 value = 0; value &lt; 4; ++value)
+		{
+			u32 poppedValue = 0;
+			REQUIRE(queue.TryPop(poppedValue));
+			REQUIRE(poppedValue == lapIndex * 6 + value);
+		}
+
+		<span class="c">// Two more pushes wrap around the end of the buffer</span>
+		REQUIRE(queue.TryPush(100));
+		REQUIRE(queue.TryPush(101));
+
+		<span class="k">const</span> u32 expectedValues[4]{ lapIndex * 6 + 4, lapIndex * 6 + 5, 100, 101 };
+		<span class="k">for</span> (<span class="k">const</span> u32 expectedValue : expectedValues)
+		{
+			u32 poppedValue = 0;
+			REQUIRE(queue.TryPop(poppedValue));
+			REQUIRE(poppedValue == expectedValue);
+		}
+
+		<span class="c">// Empty</span>
+		u32 poppedValue = 0;
+		REQUIRE(!queue.TryPop(poppedValue));
+		REQUIRE(queue.IsEmpty());
+	}
+
+	REQUIRE(queue.Release());
+}
+
+TEST_CASE(<span class="s">"MpmcQueue Rejects A Bad Initialize"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(!queue.Initialize(<span class="k">nullptr</span>, 8));
+	REQUIRE(!queue.Initialize(heap.GetAllocator(), 0));
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
+	REQUIRE(!queue.Initialize(heap.GetAllocator(), 8));
+
+	REQUIRE(queue.Release());
+}
+
+TEST_CASE(<span class="s">"MpmcQueue Gives Each Value One Time With Many Threads"</span>, <span class="s">"[dataStruct]"</span>)
+{
+	<span class="k">constexpr</span> u32 producerCount		= 4;
+	<span class="k">constexpr</span> u32 consumerCount		= 4;
+	<span class="k">constexpr</span> u32 valuesPerProducer	= 25000;
+	<span class="k">constexpr</span> u32 totalValueCount	= producerCount * valuesPerProducer;
+
+	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
+
+	MpmcQueue&lt;u32&gt; queue;
+	REQUIRE(queue.Initialize(heap.GetAllocator(), 1024));
+
+	<span class="k">static</span> std::atomic&lt;u32&gt; popCounts[totalValueCount];
+	<span class="k">for</span> (std::atomic&lt;u32&gt;&amp; popCount : popCounts)
+	{
+		popCount.store(0, std::memory_order_relaxed);
+	}
+
+	std::atomic&lt;u32&gt; poppedTotal = 0;
+
+	std::thread producers[producerCount];
+	<span class="k">for</span> (u32 producerIndex = 0; producerIndex &lt; producerCount; ++producerIndex)
+	{
+		producers[producerIndex] = std::thread([&amp;queue, producerIndex]()
+		{
+			<span class="k">for</span> (u32 valueIndex = 0; valueIndex &lt; valuesPerProducer; ++valueIndex)
+			{
+				<span class="k">const</span> u32 value = producerIndex * valuesPerProducer + valueIndex;
+				<span class="k">while</span> (!queue.TryPush(value))
+				{
+					CpuPause();
+				}
+			}
+		});
+	}
+
+	std::thread consumers[consumerCount];
+	<span class="k">for</span> (std::thread&amp; consumer : consumers)
+	{
+		consumer = std::thread([&amp;queue, &amp;poppedTotal]()
+		{
+			<span class="k">while</span> (poppedTotal.load(std::memory_order_relaxed) &lt; totalValueCount)
+			{
+				u32 value = 0;
+				<span class="k">if</span> (queue.TryPop(value))
+				{
+					popCounts[value].fetch_add(1, std::memory_order_relaxed);
+					poppedTotal.fetch_add(1, std::memory_order_relaxed);
+				}
+				<span class="k">else</span>
+				{
+					CpuPause();
+				}
+			}
+		});
+	}
+
+	<span class="k">for</span> (std::thread&amp; producer : producers)
+	{
+		producer.join();
+	}
+
+	<span class="k">for</span> (std::thread&amp; consumer : consumers)
+	{
+		consumer.join();
+	}
+
+	b8 isEachValuePoppedOneTime = <span class="k">true</span>;
+	<span class="k">for</span> (<span class="k">const</span> std::atomic&lt;u32&gt;&amp; popCount : popCounts)
+	{
+		isEachValuePoppedOneTime = isEachValuePoppedOneTime &amp;&amp; popCount.load() == 1;
+	}
+
+	REQUIRE(poppedTotal.load() == totalValueCount);
+	REQUIRE(isEachValuePoppedOneTime);
+	REQUIRE(queue.Release());
+}</code></pre></div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>The queue is a fixed array with a pop index and a count. It never allocates after Initialize.</li>
+				<li>The lock makes push and pop exact, so a full pool queue means a bug.</li>
+				<li><code>IsEmpty</code> is only a hint.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>A queue has capacity 8, pop index 6 and count 3. Which slot does the next push write?</summary><p>Slot 1: (6 + 3) % 8 = 1. The items are in slots 6, 7 and 0.</p></details>
+			<details><summary>Why does a worker call IsEmpty before TryPop in some places?</summary><p>IsEmpty takes no lock. If the queue is empty, the worker skips the lock. If IsEmpty is wrong, TryPop gives the correct result.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter04AdaptiveLock.html"><small>Previous · Chapter 4</small>Adaptive lock</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter06Fibers.html"><small>Next · Chapter 6</small>Fibers</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>
