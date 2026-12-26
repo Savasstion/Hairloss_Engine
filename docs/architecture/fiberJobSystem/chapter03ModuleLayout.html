@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Module layout · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Module layout. The files of the job system, the modules that it uses and the include order.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 3 of 14 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 3 of 14</div><h1>Module layout</h1><p class="lead">The job system is one module with two sub-modules. It uses four parts of other modules, and each of these parts has its own doc. This chapter shows where each file is and what the job system needs.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>find each file of the job system in the source tree</li><li>name the parts of other modules that the job system uses</li><li>tell why fiber and workerThread are sub-modules</li><li>follow the include order</li></ul></div></div></div>
+<main>
+<section id="layout">
+	<div class="wrap">
+		<h2>Files</h2>
+		<p>Magenta files are new. The module follows the AGENTS.md file set: one Includes header, leaf headers with no includes, and one platform impl folder for each platform tag.</p>
+		<div class="tree"><pre>src/jobSystem/                        <i>chapters 6 to 10</i>
+├── <span class="new">jobSystemIncludes.h</span>
+├── <span class="new">jobSystemDefines.h / jobSystemTypes.h</span>
+├── <span class="new">jobCounter.h / .cpp</span>
+├── <span class="new">jobMutex.h / .cpp</span>                 <i>chapter 13</i>
+├── <span class="new">jobSystem.h / .cpp</span>
+├── <span class="new">jobSystemThreadLocal.cpp</span>          <i>the only TLS access</i>
+├── <span class="new">fiber/</span>                            <i>chapter 4</i>
+│   ├── <span class="new">fiberIncludes.h / fiberTypes.h / fiber.h / fiber.cpp</span>
+│   └── <span class="new">platform/win64/win64FiberImpl.h / .cpp</span>
+└── <span class="new">workerThread/</span>                     <i>chapter 5</i>
+    ├── <span class="new">workerThreadIncludes.h / workerThreadDefines.h / workerThreadTypes.h</span>
+    ├── <span class="new">workerThread.h / .cpp</span>
+    └── <span class="new">platform/win64/win64WorkerThreadImpl.h / .cpp</span>
+tests/                                <i>chapter 12</i>
+└── <span class="new">fiberTest.cpp / workerThreadTest.cpp / jobSystemTest.cpp</span></pre></div>
+		<p><b>Sub-modules.</b> <code>fiber</code> and <code>workerThread</code> are in the <code>jobSystem</code> folder, because only the job system uses them.</p>
+	</div>
+</section>
+
+<section id="uses">
+	<div class="wrap">
+		<h2>The modules that it uses</h2>
+		<p>These parts do not need the job system, so they are in other modules. Read their docs first. The chapters of this guide do not explain them again.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Part</th><th>Doc</th><th>What the job system does with it</th></tr></thead>
+			<tbody>
+				<tr><td><code>AdaptiveLock</code></td><td><a href="../sync/index.html">sync</a></td><td>It protects the wait list of each counter. All queues also have one.</td></tr>
+				<tr><td><code>MpmcQueue</code></td><td><a href="../dataStruct/index.html">dataStruct</a></td><td>The job queue, the free fiber queue, the ready fiber queue and the free counter queue</td></tr>
+				<tr><td><code>NewArray</code>, <code>DeleteArray</code></td><td><a href="../memory/chapter02Allocators.html#arrays">memory, chapter 2</a></td><td>The tables of fibers, counters, worker states and wait list entries</td></tr>
+				<tr><td><code>CpuPause</code></td><td><a href="../platformConfig/index.html#pause">platformConfig</a></td><td>Each spin loop, for example the loop of an idle worker</td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="includes">
+	<div class="wrap">
+		<h2>Include order</h2>
+		<ol class="seq">
+			<li><code>jobSystemIncludes.h</code> includes the hub, then <code>sync</code>, then <code>dataStruct</code>.</li>
+			<li>Then it includes its own leaf headers: Defines, Types, <code>jobCounter.h</code>, <code>jobMutex.h</code> and <code>jobSystem.h</code>.</li>
+			<li>Then it includes <code>fiber</code> and <code>workerThread</code>. The Includes header of each sub-module includes the parent first.</li>
+		</ol>
+		<p><code>jobSystemTypes.h</code> forward-declares <code>Fiber</code> and <code>WorkerThread</code>, because the job system headers come before the headers of the sub-modules.</p>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li><code>sync</code> and <code>dataStruct</code> are top-level modules, so that other systems can use them.</li>
+				<li><code>fiber</code> and <code>workerThread</code> are sub-modules, because only the job system uses them.</li>
+				<li>Other modules include only <code>jobSystemIncludes.h</code>.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>Why is AdaptiveLock not in the jobSystem folder?</summary><p>It does not need the job system. In the <code>sync</code> module, each system can use it with no job system code.</p></details>
+			<details><summary>Why does jobSystemTypes.h forward-declare Fiber?</summary><p>The compiler reads the types of the job system before <code>fiber.h</code>. The job system holds only pointers to fibers, so a forward declaration is enough.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter02WaitAndResume.html"><small>Previous · Chapter 2</small>One wait, step by step</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter04Fibers.html"><small>Next · Chapter 4</small>Fibers</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 7 of 16 · Base parts</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 7 of 16</div><h1>Worker threads and cores</h1><p class="lead">The job system starts one worker thread for each logical core and locks each worker to its core. This chapter shows how the cores are found and assigned, and what the shared first core costs.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell which core each worker and the main thread get</li><li>tell why a worker starts suspended</li><li>tell what the shared first core costs</li><li>read the WorkerThread abstraction and its win64 impl</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 5 of 14 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 5 of 14</div><h1>Worker threads and cores</h1><p class="lead">The job system starts one worker thread for each logical core and locks each worker to its core. This chapter shows how the cores are found and assigned, and what the shared first core costs.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell which core each worker and the main thread get</li><li>tell why a worker starts suspended</li><li>tell what the shared first core costs</li><li>read the WorkerThread abstraction and its win64 impl</li></ul></div></div></div>
 <main>
 <section id="cores">
 	<div class="wrap">
@@ -52,14 +52,14 @@
 <section id="shared">
 	<div class="wrap">
 		<h2>The shared first core</h2>
-		<p>The main thread and worker 0 are both locked to the first core. The main thread sleeps for most of the frame: it waits for the frame job, and in that wait it blocks in the OS. So worker 0 gets almost all of the first core.</p>
-		<p>When the main thread wakes, for example to read SDL events or to present, the OS stops worker 0 and runs the main thread. When the main thread sleeps again, worker 0 continues.</p>
+		<p>The main thread and worker 0 are both locked to the first core. The main thread is not a worker. When it waits for a job, it blocks in the OS. So worker 0 gets almost all of the first core, if the main thread does little work of its own.</p>
+		<p>When the main thread wakes, for example because its job is complete, the OS stops worker 0 and runs the main thread. When the main thread sleeps again, worker 0 continues.</p>
 		<div class="tbl"><table>
 			<thead><tr><th>Cost</th><th>Size</th><th>What limits it</th></tr></thead>
 			<tbody>
 				<tr><td>Context switch</td><td>A few microseconds, a few times in each frame</td><td>The main thread does little work in each frame.</td></tr>
 				<tr><td>Job on worker 0 stops</td><td>Until the main thread sleeps again</td><td>Other workers continue. Only jobs that wait for that job wait longer.</td></tr>
-				<tr><td>Worker 0 holds a lock</td><td>Other threads cannot get the lock</td><td>The adaptive lock: they spin, then wait in the OS (chapter 4).</td></tr>
+				<tr><td>Worker 0 holds a lock</td><td>Other threads cannot get the lock</td><td>The adaptive lock: they spin, then wait in the OS. See the <a href="../sync/index.html#why">sync module</a>.</td></tr>
 				<tr><td>Cache</td><td>Worker 0 runs a little slower after the main thread</td><td>The main thread uses little data.</td></tr>
 			</tbody>
 		</table></div>
@@ -582,7 +582,7 @@ DWORD WINAPI WorkerThreadImpl::NativeThreadEntry(<span class="k">void</span>* pP
 				<li>WorkerThread Runs Its Entry Point And Joins: start, second start fails, join two times</li>
 				<li>WorkerThread Runs Only On Its Core</li>
 				<li>WorkerThread Fails Safely: no entry point, bad core index, no allocator</li>
-				<li>Job System Locks Each Worker And The Main Thread To A Core (chapter 14)</li>
+				<li>Job System Locks Each Worker And The Main Thread To A Core (chapter 12)</li>
 			</ul>
 		</div>
 		<div class="code"><header><span>tests/workerThreadTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
@@ -701,13 +701,13 @@ TEST_CASE(<span class="s">"WorkerThread Fails Safely"</span>, <span class="s">"[
 		<div class="quiz">
 			<details><summary>A CPU has 4 logical cores and the desc asks for 6 workers. Which cores do workers 4 and 5 get?</summary><p>Cores 0 and 1: 4 % 4 = 0 and 5 % 4 = 1. <code>Initialize</code> logs a warning, because workers share cores.</p></details>
 			<details><summary>Why is TerminateThread safe in StopSuspendedThread?</summary><p>The thread is still suspended and ran no code. It holds no lock and no memory, so a stop cannot leave bad state.</p></details>
-			<details><summary>Why does worker 0 get almost all of the first core?</summary><p>The main thread blocks in the OS during most of the frame, while it waits for the frame job. A thread that blocks does not use its core.</p></details>
+			<details><summary>Why does worker 0 get almost all of the first core?</summary><p>The main thread blocks in the OS while it waits for a job. A thread that blocks does not use its core.</p></details>
 		</div>
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter06Fibers.html"><small>Previous · Chapter 6</small>Fibers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter08Data.html"><small>Next · Chapter 8</small>The data of the job system</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter04Fibers.html"><small>Previous · Chapter 4</small>Fibers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter06Data.html"><small>Next · Chapter 6</small>The data of the job system</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

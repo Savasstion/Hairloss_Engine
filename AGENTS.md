@@ -32,6 +32,8 @@ This file has the rules for all modules. The design, the usage and the caveats o
 | `src/window/` | `Window` and its platform impl | [window doc](docs/architecture/window/index.html) |
 | `src/logging/` | `Log` / `DebugLog` family | [logging doc](docs/architecture/logging/index.html) |
 | `src/memory/` | `CpuHeap`, allocators, pmr resources, size helpers | [memory doc](docs/architecture/memory/index.html) |
+| `src/sync/` (planned, no code) | `AdaptiveLock` | [sync doc](docs/architecture/sync/index.html) |
+| `src/dataStruct/` (planned, no code) | `MpmcQueue` | [dataStruct doc](docs/architecture/dataStruct/index.html) |
 | Job system (planned, no code) | Fiber-based job system | [fiberJobSystem/](docs/architecture/fiberJobSystem/index.html) |
 
 ### 1.2 Keep the docs correct

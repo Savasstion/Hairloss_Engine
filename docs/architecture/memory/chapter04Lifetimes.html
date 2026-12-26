@@ -17,7 +17,7 @@
 <section id="order">
 	<div class="wrap">
 		<h2>Delete objects before the heap</h2>
-		<p>**Use <code>DeleteObject</code> on engine objects before <code>CpuHeap::Release()</code>.**</p>
+		<p><b>Use <code>DeleteObject</code> on engine objects before <code>CpuHeap::Release()</code>.</b> The planned <a href="chapter02Allocators.html#arrays"><code>DeleteArray</code></a> follows the same rules as <code>DeleteObject</code> on this page.</p>
 		<ul>
 			<li><code>CpuHeap::Release()</code> deletes its allocator before it frees the memory. This order is automatic.</li>
 			<li>If you release the allocator early, <code>DeleteObject</code> still runs the destructor. It frees nothing and returns <code>false</code>.</li>

@@ -61,7 +61,7 @@
 		<p>Before you use the module, read chapters 1, 2 and 4. Before you change the free list, read chapter 3.</p>
 		<div class="toc">
 			<a href="chapter01CpuHeap.html"><b class="n">1</b><span>The CPU heap</span><small>Create a heap, get its allocator and release it. What the win64 impl does.</small></a>
-			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, NewObject and DeleteObject, and how to add an allocator.</small></a>
+			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, NewObject and DeleteObject, NewArray and DeleteArray, and how to add an allocator.</small></a>
 			<a href="chapter03MemoryResources.html"><b class="n">3</b><span>Memory resources</span><small>The best-fit free list, its block layout and the resource that never grows.</small></a>
 			<a href="chapter04Lifetimes.html"><b class="n">4</b><span>Lifetimes and teardown</span><small>When to call DeleteObject, when Reset is safe and what makes a dangling pointer.</small></a>
 		</div>
@@ -104,7 +104,7 @@ tests/
 			<li><code>memoryTypes.h</code> forward-declares <code>CpuHeap</code>, <code>CpuHeapAllocator</code> and <code>FreeListNode</code>, because the compiler can read their users first.</li>
 			<li><code>CpuHeapFreeListAllocator</code> holds a <code>FreeListMemoryResource</code> by value. Because of this, <code>allocatorIncludes.h</code> includes <code>memoryResource/freeListMemoryResource.h</code> immediately before <code>cpuHeapFreeListAllocator.h</code>.</li>
 			<li><code>CpuHeap</code> has no <code>NewObject</code> template, because the compiler can read <code>cpuHeap.h</code> before the allocator headers.</li>
-			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>.</li>
+			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The planned <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason.</li>
 		</ul>
 	</div>
 </section>

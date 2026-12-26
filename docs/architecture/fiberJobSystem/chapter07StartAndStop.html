@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 9 of 16 · The job system</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 9 of 16</div><h1>Start and stop</h1><p class="lead">Initialize makes all memory, creates the fibers and starts the workers. Release stops the workers and frees all. This chapter follows both, one function at a time.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>list the steps of Initialize in order</li><li>tell how a worker thread gets to its first pool fiber</li><li>tell how Initialize knows that all workers started</li><li>tell why Release frees nothing if a worker does not stop</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 7 of 14 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 7 of 14</div><h1>Start and stop</h1><p class="lead">Initialize makes all memory, creates the fibers and starts the workers. Release stops the workers and frees all. This chapter follows both, one function at a time.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>list the steps of Initialize in order</li><li>tell how a worker thread gets to its first pool fiber</li><li>tell how Initialize knows that all workers started</li><li>tell why Release frees nothing if a worker does not stop</li></ul></div></div></div>
 <main>
 <section id="create">
 	<div class="wrap">
@@ -463,7 +463,7 @@ b8 JobSystem::StartWorkerThreads(<span class="k">const</span> u32* pCoreIndices,
 			<li>It converts the OS thread to its thread fiber.</li>
 			<li>It pops its first loop fiber from the free fiber queue.</li>
 			<li>It reports its start to <code>Initialize</code>.</li>
-			<li>It switches to the loop fiber. The worker loop now runs (chapter 10).</li>
+			<li>It switches to the loop fiber. The worker loop now runs (chapter 8).</li>
 			<li>At stop, the loop switches back here. The thread converts back to a normal thread and returns.</li>
 		</ol>
 		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: WorkerThreadMain</span><button type="button">Copy</button></header><pre><code><span class="c">// Thread function of each worker. Converts the thread to a fiber, then switches to a pool fiber that runs the worker loop.</span>
@@ -743,8 +743,8 @@ u32 JobSystem::GetWorkerCoreIndex(<span class="k">const</span> u32 workerIndex) 
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter08Data.html"><small>Previous · Chapter 8</small>The data of the job system</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter10WorkerLoop.html"><small>Next · Chapter 10</small>The worker loop</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter06Data.html"><small>Previous · Chapter 6</small>The data of the job system</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter08WorkerLoop.html"><small>Next · Chapter 8</small>The worker loop</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

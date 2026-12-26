@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 11 of 16 · The job system</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 11 of 16</div><h1>Waits on a counter</h1><p class="lead">A wait is the center of the design. This chapter shows WaitForCounter, FinishJob and the wait list code. It also shows a wait outside the job system, the return of a counter to the pool, and an empty fiber pool.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow WaitForCounter in a job, step by step</li><li>tell why the counter lock makes a lost wake-up impossible</li><li>follow FinishJob as it removes fibers from the wait list</li><li>tell when the job system aborts because of an empty fiber pool</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 9 of 14 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 9 of 14</div><h1>Waits on a counter</h1><p class="lead">A wait is the center of the design. This chapter shows WaitForCounter, FinishJob and the wait list code. It also shows a wait outside the job system, the return of a counter to the pool, and an empty fiber pool.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow WaitForCounter in a job, step by step</li><li>tell why the counter lock makes a lost wake-up impossible</li><li>follow FinishJob as it removes fibers from the wait list</li><li>tell when the job system aborts because of an empty fiber pool</li></ul></div></div></div>
 <main>
 <section id="wait">
 	<div class="wrap">
@@ -408,8 +408,8 @@ b8 JobSystem::IsFiberPoolDeadlocked() <span class="k">const</span>
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10WorkerLoop.html"><small>Previous · Chapter 10</small>The worker loop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12IdleWorkers.html"><small>Next · Chapter 12</small>Idle workers</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter08WorkerLoop.html"><small>Previous · Chapter 8</small>The worker loop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter10IdleWorkers.html"><small>Next · Chapter 10</small>Idle workers</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

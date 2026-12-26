@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 8 of 16 · The job system</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 8 of 16</div><h1>The data of the job system</h1><p class="lead">Before the functions, learn the data. This chapter shows the constants, the plain structs, the counter and the members of JobSystem. It also shows how a wait list links fibers through one array, and where all memory comes from.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>name each member of JobSystem and its use</li><li>follow a wait list through m_pFiberWaiters</li><li>tell why the job system uses indices and not pointers</li><li>tell what Initialize allocates, and from where</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 6 of 14 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 6 of 14</div><h1>The data of the job system</h1><p class="lead">Before the functions, learn the data. This chapter shows the constants, the plain structs, the counter and the members of JobSystem. It also shows how a wait list links fibers through one array, and where all memory comes from.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>name each member of JobSystem and its use</li><li>follow a wait list through m_pFiberWaiters</li><li>tell why the job system uses indices and not pointers</li><li>tell what Initialize allocates, and from where</li></ul></div></div></div>
 <main>
 <section id="defines">
 	<div class="wrap">
@@ -54,10 +54,10 @@
 				<tr><td><code>JobQueueEntry</code></td><td>A <code>JobDecl</code> and its counter</td><td>The job queue</td></tr>
 				<tr><td><code>JobWaiter</code></td><td>Target value and next fiber on the same wait list</td><td><code>m_pFiberWaiters</code>, one for each fiber</td></tr>
 				<tr><td><code>WorkerState</code></td><td>Thread, thread fiber, core, current fiber, switch action</td><td><code>m_pWorkerStates</code>, one for each worker</td></tr>
-				<tr><td><code>FiberSwitchAction</code></td><td><code>NONE</code>, <code>FREE_FIBER</code>, <code>UNLOCK_COUNTER</code>, <code>UNLOCK_JOB_MUTEX</code> (chapter 15)</td><td><code>WorkerState</code></td></tr>
+				<tr><td><code>FiberSwitchAction</code></td><td><code>NONE</code>, <code>FREE_FIBER</code>, <code>UNLOCK_COUNTER</code>, <code>UNLOCK_JOB_MUTEX</code> (chapter 13)</td><td><code>WorkerState</code></td></tr>
 			</tbody>
 		</table></div>
-		<p>Only the fiber that runs on a worker reads or writes its <code>WorkerState</code>. So it needs no lock. But a fiber can move to a different worker during a wait. After each switch, the code must get the state again (chapter 10).</p>
+		<p>Only the fiber that runs on a worker reads or writes its <code>WorkerState</code>. So it needs no lock. But a fiber can move to a different worker during a wait. After each switch, the code must get the state again (chapter 8).</p>
 		<div class="code"><header><span>src/jobSystem/jobSystemTypes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
 <span class="c">// Work that the next fiber does on a worker, immediately after a switch</span>
@@ -218,7 +218,7 @@ u32 JobCounter::GetValue() <span class="k">const</span>
 <section id="list">
 	<div class="wrap">
 		<h2>A wait list with no extra memory</h2>
-		<p>A fiber waits for one counter at a time. So one <code>JobWaiter</code> for each fiber is enough. The job mutex of chapter 15 uses the same entries. The counter keeps the index of the first fiber. Each entry keeps the index of the next fiber. A wait list can hold all fibers, and it needs no allocation.</p>
+		<p>A fiber waits for one counter at a time. So one <code>JobWaiter</code> for each fiber is enough. The job mutex of chapter 13 uses the same entries. The counter keeps the index of the first fiber. Each entry keeps the index of the next fiber. A wait list can hold all fibers, and it needs no allocation.</p>
 		<figure class="fig">
 			<svg viewBox="0 0 800 244" role="img" aria-label="Counter c has value 3 and first fiber 5. Entry 5 of m_pFiberWaiters has target 0 and next fiber 2. Entry 2 has target 0 and next fiber invalid. So fibers 5 and 2 wait on counter c.">
 				<defs><marker id="wa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
@@ -266,9 +266,9 @@ u32 JobCounter::GetValue() <span class="k">const</span>
 				<tr><td><code>m_freeFibers</code>, <code>m_readyFibers</code></td><td>Fiber indices that are free, and that can continue</td></tr>
 				<tr><td><code>m_pCounters</code>, <code>m_counterCount</code>, <code>m_freeCounters</code></td><td>The counter pool</td></tr>
 				<tr><td><code>m_isQuitRequested</code></td><td>Release sets it. Workers stop their loop.</td></tr>
-				<tr><td><code>m_sleepingWorkerCount</code>, <code>m_wakeEpoch</code></td><td>Idle sleep and wake-up (chapter 12)</td></tr>
-				<tr><td><code>m_fiberWaitWorkerCount</code></td><td>Workers that wait for a fiber (chapter 11)</td></tr>
-				<tr><td><code>m_startReportCount</code>, <code>m_startFailCount</code></td><td>Worker start reports (chapter 9)</td></tr>
+				<tr><td><code>m_sleepingWorkerCount</code>, <code>m_wakeEpoch</code></td><td>Idle sleep and wake-up (chapter 10)</td></tr>
+				<tr><td><code>m_fiberWaitWorkerCount</code></td><td>Workers that wait for a fiber (chapter 9)</td></tr>
+				<tr><td><code>m_startReportCount</code>, <code>m_startFailCount</code></td><td>Worker start reports (chapter 7)</td></tr>
 			</tbody>
 		</table></div>
 		<div class="code"><header><span>src/jobSystem/jobSystemIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
@@ -414,8 +414,8 @@ u32 GetCurrentWorkerIndex();
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter07ThreadsAndCores.html"><small>Previous · Chapter 7</small>Worker threads and cores</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter09StartAndStop.html"><small>Next · Chapter 9</small>Start and stop</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter05ThreadsAndCores.html"><small>Previous · Chapter 5</small>Worker threads and cores</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter07StartAndStop.html"><small>Next · Chapter 7</small>Start and stop</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

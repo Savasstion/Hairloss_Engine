@@ -14,9 +14,9 @@
 <header class="band sea">
 	<div class="wrap hero">
 		<div class="legend">
-			<div class="status">Plan for review · Guide in 16 chapters · No engine file is changed yet</div>
+			<div class="status">Plan for review · Guide in 14 chapters · No engine file is changed yet</div>
 			<h1>Fiber job system plan</h1>
-			<p class="lead">Hairloss Engine will run all frame work as jobs on fibers. The base is the simple job system of Tobias Persson (Our Machinery, 2017). Some parts come from the Naughty Dog talk: counter wait lists, one worker for each core and an adaptive lock.</p>
+			<p class="lead">Hairloss Engine will run its game and engine work as jobs on fibers. The base is the simple job system of Tobias Persson (Our Machinery, 2017). Some parts come from the Naughty Dog talk: counter wait lists, one worker for each core and an adaptive lock.</p>
 			<div class="figs">
 				<div><b>L</b><span>workers, each locked to one logical core. Worker 0 shares the first core with the main thread.</span></div>
 				<div><b>128</b><span>fibers, all with a 128 KiB stack</span></div>
@@ -36,9 +36,9 @@
 				<text class="h" x="700" y="28">Fiber pool</text>
 				<rect class="box" x="20" y="44" width="220" height="112" rx="8"/>
 				<text class="t" x="34" y="70" font-weight="800">Core 0</text>
-				<text class="s" x="34" y="94">SDL events</text>
-				<text class="s" x="34" y="116">start the frame job</text>
-				<text class="s" x="34" y="138">present the last frame</text>
+				<text class="s" x="34" y="94">not a worker</text>
+				<text class="s" x="34" y="116">starts jobs</text>
+				<text class="s" x="34" y="138">blocks when it waits</text>
 				<line class="ln" x1="130" y1="156" x2="130" y2="226" marker-end="url(#ah)"/>
 				<text class="s" x="140" y="196">RunJobs</text>
 				<rect class="box" x="20" y="230" width="220" height="132" rx="8"/>
@@ -92,33 +92,32 @@
 	<div class="wrap">
 		<h2>How to read this guide</h2>
 		<p>Read the chapters in order. Each chapter explains one part, shows its planned code and ends with key points and questions. The answers are under each question.</p>
-		<p>Chapters 1 and 2 give the ideas with no code. Chapters 3 to 7 build the parts that the job system uses. Chapters 8 to 12 explain the job system itself, one function at a time. Chapters 13 and 14 show its use and its tests. Chapter 15 adds the job mutex of a later phase. Chapter 16 tells why the plan has one job queue, and what a later scheduler must keep.</p>
-		<p>The code blocks come from the planned files. The appendix shows each file in full.</p>
+		<p>Chapters 1 and 2 give the ideas with no code. Chapter 3 shows the module, and chapters 4 and 5 build its two sub-modules. Chapters 6 to 10 explain the job system itself, one function at a time. Chapters 11 and 12 show its use and its tests. Chapter 13 adds the job mutex of a later phase. Chapter 14 tells why the plan has one job queue, and what a later scheduler must keep.</p>
+		<p>The job system uses parts of other modules, and each part has its own doc: the <a href="../sync/index.html">adaptive lock</a>, the <a href="../dataStruct/index.html">queue</a>, <a href="../memory/chapter02Allocators.html#arrays">NewArray and DeleteArray</a> and <a href="../platformConfig/index.html#pause">CpuPause</a>. Read these docs before chapter 4.</p>
+		<p>The code blocks come from the planned files. The appendix shows each file of the job system in full.</p>
 		<h3>Ideas</h3><div class="toc">
 <a href="chapter01Concepts.html"><b class="n">1</b><span>Jobs, fibers and workers</span><small>The words and the four API calls. What each part of the system does, and where each idea comes from.</small></a>
 <a href="chapter02WaitAndResume.html"><b class="n">2</b><span>One wait, step by step</span><small>A job waits for its child job. Follow the fibers through the queues, the counter and the pool.</small></a>
 </div>
 <h3>Base parts</h3><div class="toc">
-<a href="chapter03BaseCode.html"><b class="n">3</b><span>Base code and module layout</span><small>CpuPause, NewArray and DeleteArray, the new folders and the include order.</small></a>
-<a href="chapter04AdaptiveLock.html"><b class="n">4</b><span>Adaptive lock</span><small>A lock that spins for a short time, then waits in the OS. Why a plain spin lock is not safe here.</small></a>
-<a href="chapter05MpmcQueue.html"><b class="n">5</b><span>The queue</span><small>A ring buffer under the adaptive lock. The job queue and all pools use it.</small></a>
-<a href="chapter06Fibers.html"><b class="n">6</b><span>Fibers</span><small>What a fiber is, how a switch works, the win64 impl and fiber-safe TLS.</small></a>
-<a href="chapter07ThreadsAndCores.html"><b class="n">7</b><span>Worker threads and cores</span><small>How each worker is locked to a core. Why worker 0 shares the first core with the main thread.</small></a>
+<a href="chapter03ModuleLayout.html"><b class="n">3</b><span>Module layout</span><small>The files of the job system, the modules that it uses and the include order.</small></a>
+<a href="chapter04Fibers.html"><b class="n">4</b><span>Fibers</span><small>What a fiber is, how a switch works, the win64 impl and fiber-safe TLS.</small></a>
+<a href="chapter05ThreadsAndCores.html"><b class="n">5</b><span>Worker threads and cores</span><small>How each worker is locked to a core. Why worker 0 shares the first core with the main thread.</small></a>
 </div>
 <h3>The job system</h3><div class="toc">
-<a href="chapter08Data.html"><b class="n">8</b><span>The data of the job system</span><small>Counters, wait list entries, worker states and the class members. Where the memory comes from.</small></a>
-<a href="chapter09StartAndStop.html"><b class="n">9</b><span>Start and stop</span><small>Initialize creates all memory and starts the workers. Release stops them and frees all.</small></a>
-<a href="chapter10WorkerLoop.html"><b class="n">10</b><span>The worker loop</span><small>RunJobs, the worker loop and the switch rule. How a job gets a fiber and a core.</small></a>
-<a href="chapter11Waiting.html"><b class="n">11</b><span>Waits on a counter</span><small>WaitForCounter, FinishJob and the wait list. Waits on the main thread. An empty fiber pool.</small></a>
-<a href="chapter12IdleWorkers.html"><b class="n">12</b><span>Idle workers</span><small>Spin, then sleep. How a worker wakes, and why no wake-up is lost.</small></a>
+<a href="chapter06Data.html"><b class="n">6</b><span>The data of the job system</span><small>Counters, wait list entries, worker states and the class members. Where the memory comes from.</small></a>
+<a href="chapter07StartAndStop.html"><b class="n">7</b><span>Start and stop</span><small>Initialize creates all memory and starts the workers. Release stops them and frees all.</small></a>
+<a href="chapter08WorkerLoop.html"><b class="n">8</b><span>The worker loop</span><small>RunJobs, the worker loop and the switch rule. How a job gets a fiber and a core.</small></a>
+<a href="chapter09Waiting.html"><b class="n">9</b><span>Waits on a counter</span><small>WaitForCounter, FinishJob and the wait list. Waits on the main thread. An empty fiber pool.</small></a>
+<a href="chapter10IdleWorkers.html"><b class="n">10</b><span>Idle workers</span><small>Spin, then sleep. How a worker wakes, and why no wake-up is lost.</small></a>
 </div>
 <h3>Use and check</h3><div class="toc">
-<a href="chapter13UsingJobs.html"><b class="n">13</b><span>Jobs in the engine</span><small>An example job, the job rules, the frame job in the SDL callbacks and the CMake changes.</small></a>
-<a href="chapter14TestsAndRoadmap.html"><b class="n">14</b><span>Tests and roadmap</span><small>What was tested, the test cases, the phases, the AGENTS.md changes and the references.</small></a>
+<a href="chapter11WriteJobs.html"><b class="n">11</b><span>Write jobs</span><small>A small example app that uses the public functions, the job rules and the CMake changes.</small></a>
+<a href="chapter12TestsAndRoadmap.html"><b class="n">12</b><span>Tests and roadmap</span><small>What was tested, the test cases, the phases, the AGENTS.md changes and the references.</small></a>
 </div>
 <h3>Later phases</h3><div class="toc">
-<a href="chapter15JobMutex.html"><b class="n">15</b><span>Job mutex</span><small>Phase 5: a mutex for long sections in jobs. The fiber waits, not the worker. The direct hand-off to the next fiber.</small></a>
-<a href="chapter16FutureImprovements.html"><b class="n">16</b><span>Future improvements</span><small>Why the plan has one job queue, and what a later job scheduler must keep.</small></a>
+<a href="chapter13JobMutex.html"><b class="n">13</b><span>Job mutex</span><small>Phase 5: a mutex for long sections in jobs. The fiber waits, not the worker. The direct hand-off to the next fiber.</small></a>
+<a href="chapter14FutureImprovements.html"><b class="n">14</b><span>Future improvements</span><small>Why the plan has one job queue, and what a later job scheduler must keep.</small></a>
 </div>
 <h3>Appendix</h3><div class="toc">
 <a href="appendixFullCode.html"><b class="n">A</b><span>All planned files</span><small>Each planned file in full, for copy and for review.</small></a>
@@ -132,20 +131,20 @@
 		<p>You made these decisions before this plan. All chapters follow them.</p>
 		<ol class="decisions">
 			<li><b>Jobify everything.</b> After boot, all game and engine work runs as jobs. Only the main thread and later I/O threads are not workers. They read data and start jobs.</li>
-			<li><b>Main thread is a system thread.</b> It stays on the first available core and shares it with worker 0. It pumps SDL events, starts one frame job for each frame and presents the last frame.</li>
+			<li><b>Main thread is a system thread.</b> It stays on the first available core and shares it with worker 0. It can start jobs and wait for them. Its wait blocks the thread.</li>
 			<li><b>One worker for each logical core.</b> The job system starts L workers for L available logical cores. Each worker is locked to its own core, from its first instruction.</li>
-			<li><b>One job queue.</b> All jobs go into one FIFO queue. There are no priorities (Persson). This keeps the first version simple. Chapter 16 tells why.</li>
+			<li><b>One job queue.</b> All jobs go into one FIFO queue. There are no priorities (Persson). This keeps the first version simple. Chapter 14 tells why.</li>
 			<li><b>One fiber stack size.</b> 128 fibers, each with a 128 KiB stack (Persson). A job that needs more stack starts child jobs.</li>
 			<li><b>Counter wait lists.</b> A fiber that waits goes on the wait list of its counter. The job that sets the counter to the target moves the fiber to a ready queue (Naughty Dog).</li>
 			<li><b>Adaptive lock.</b> All queues and counters use a lock that spins, then waits in the OS (Naughty Dog).</li>
 			<li><b>Idle workers sleep.</b> A worker with no work spins for a short time, then sleeps. New work wakes it.</li>
 			<li><b>Fixed memory.</b> Initialize allocates all memory from one monotonic heap. After Initialize, the job system allocates nothing (Persson).</li>
-			<li><b>Later phases.</b> Fiber debug support (phase 4) and a job mutex (phase 5) come after the core works (Naughty Dog).</li>
+			<li><b>Job mutex later.</b> A mutex for long sections in jobs (phase 5) comes after the core works (Naughty Dog).</li>
 		</ol>
 	</div>
 </section>
 </main>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

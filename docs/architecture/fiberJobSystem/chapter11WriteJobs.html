@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write jobs · Fiber job system plan</title>
+<meta name="claude:search" content="Chapter of a learning guide for a planned fiber-based job system in a C++ game engine: Write jobs. A small example app that uses the public functions, the job rules and the CMake changes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="planStyle.css">
+</head>
+<body>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 11 of 14 · Use and check</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 11 of 14</div><h1>Write jobs</h1><p class="lead">This chapter shows the job system from the outside. A small example app starts it, runs jobs and stops it. Then the chapter gives the rules that each job must follow.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>start and stop a job system</li><li>start jobs from the main thread and from a different job</li><li>select the correct wait function</li><li>name the job rules and the reason for each rule</li></ul></div></div></div>
+<main>
+<section id="use">
+	<div class="wrap">
+		<h2>Example: jobs in an app</h2>
+		<p>A job is a function with the <code>JobEntryPoint</code> signature. Its parameter points to the data of one job. This example app has 64 numbers. In each frame, its jobs multiply each number by 2.</p>
+		<p class="note"><b>Example only.</b> This code is not part of the plan. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. The example was not compiled yet. Phase 4 compiles and runs it.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Step</th><th>Where</th><th>Functions</th></tr></thead>
+			<tbody>
+				<tr><td>1. Start</td><td>Main thread</td><td><code>Initialize</code>, <code>GetWorkerThreadCount</code></td></tr>
+				<tr><td>2. Run a frame</td><td>Main thread</td><td><code>RunJobs</code>, <code>WaitForCounterAndFree</code></td></tr>
+				<tr><td>3. Run child jobs</td><td>In a job</td><td><code>RunJobs</code>, <code>WaitForCounter</code>, <code>WaitForCounterAndFree</code></td></tr>
+				<tr><td>4. Run a job with no wait</td><td>All threads</td><td><code>RunJobs</code> with no counter, <code>GetCurrentWorkerIndex</code></td></tr>
+				<tr><td>5. Stop</td><td>Main thread</td><td><code>DeleteObject</code>, which calls <code>Release</code></td></tr>
+			</tbody>
+		</table></div>
+		<div class="code"><header><span>Example only (do not implement): data of the app</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. Not part of the plan.</span>
+
+<span class="c">// Data of the example app</span>
+<span class="c">// m_jobSystemHeap: only the job system uses it</span>
+<span class="c">// m_workerIndex: worker that ran StoreWorkerIndexJob</span>
+<span class="k">struct</span> ExampleApp
+{
+	CpuHeap m_jobSystemHeap;
+	JobSystem* m_pJobSystem = <span class="k">nullptr</span>;
+	f32 m_values[64]{};
+	std::atomic&lt;u32&gt; m_workerIndex = invalidWorkerIndex;
+};</code></pre></div>
+		<h3>Start</h3>
+		<p>The job system gets its own monotonic heap. <code>NewObject</code> creates the object, and <code>Initialize</code> creates the fibers and starts the workers. If <code>Initialize</code> fails, call <code>StopExampleApp</code>. It deletes what exists.</p>
+		<div class="code"><header><span>Example only (do not implement): start</span><button type="button">Copy</button></header><pre><code><span class="c">// Creates the heap and the job system. Call it one time, on the main thread.</span>
+b8 StartExampleApp(ExampleApp&amp; app)
+{
+	CpuHeapCreationDesc heapDesc
+	{
+		defaultJobSystemHeapCapacityInBytes,
+		0,
+		AllocatorType::MONOTONIC
+	};
+
+	<span class="k">if</span> (!app.m_jobSystemHeap.AllocateHeap(heapDesc))
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	CpuHeapAllocator* pAllocator = app.m_jobSystemHeap.GetAllocator();
+	app.m_pJobSystem = pAllocator-&gt;NewObject&lt;JobSystem&gt;(pAllocator);
+
+	<span class="c">// Zeros select the defaults: one worker for each available core</span>
+	<span class="k">if</span> (!app.m_pJobSystem || !app.m_pJobSystem-&gt;Initialize(JobSystemCreationDesc{}))
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	Log(
+		<span class="s">"{}: Started {} workers"</span>,
+		__FUNCTION__,
+		app.m_pJobSystem-&gt;GetWorkerThreadCount()
+	);
+
+	<span class="k">return</span> <span class="k">true</span>;
+}</code></pre></div>
+		<h3>Run a frame</h3>
+		<p>The main thread starts one job and waits for it. <code>RunJobs</code> copies the decl and sets the counter to 1. When the job ends, the counter is 0 and the main thread continues.</p>
+		<div class="code"><header><span>Example only (do not implement): one frame</span><button type="button">Copy</button></header><pre><code><span class="c">// Runs one frame. Call it on the main thread. The wait blocks the main thread, because it is not a worker.</span>
+b8 RunExampleFrame(ExampleApp&amp; app)
+{
+	JobDecl frameJobDecl{ FrameJob, &amp;app, <span class="s">"FrameJob"</span> };
+	JobCounter* pFrameCounter = <span class="k">nullptr</span>;
+
+	<span class="k">if</span> (!app.m_pJobSystem-&gt;RunJobs(&amp;frameJobDecl, 1, &amp;pFrameCounter))
+	{
+		<span class="k">return</span> <span class="k">false</span>;
+	}
+
+	<span class="k">return</span> app.m_pJobSystem-&gt;WaitForCounterAndFree(pFrameCounter, 0);
+}</code></pre></div>
+		<h3>Run child jobs in a job</h3>
+		<p>The frame job starts 64 child jobs with one <code>RunJobs</code> call, so all of them share one counter. In a job, a wait does not block the thread. The fiber goes on the wait list, and the worker runs the child jobs.</p>
+		<div class="code"><header><span>Example only (do not implement): the jobs</span><button type="button">Copy</button></header><pre><code><span class="c">// Child job: one value</span>
+<span class="k">void</span> DoubleValueJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	f32* pValue = static_cast&lt;f32*&gt;(pParam);
+	*pValue *= 2.0f;
+}
+
+<span class="c">// Frame job: starts one child job for each value. During the waits, its worker runs other jobs.</span>
+<span class="k">void</span> FrameJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
+{
+	ExampleApp* pApp = static_cast&lt;ExampleApp*&gt;(pParam);
+
+	JobDecl jobDecls[64]{};
+	<span class="k">for</span> (u32 valueIndex = 0; valueIndex &lt; 64; ++valueIndex)
+	{
+		jobDecls[valueIndex] = JobDecl{ DoubleValueJob, &amp;pApp-&gt;m_values[valueIndex], <span class="s">"DoubleValueJob"</span> };
+	}
+
+	JobCounter* pCounter = <span class="k">nullptr</span>;
+	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(jobDecls, 64, &amp;pCounter))
+	{
+		<span class="k">return</span>;
+	}
+
+	<span class="c">// 32 or fewer jobs are left</span>
+	pJobSystem-&gt;WaitForCounter(pCounter, 32);
+
+	<span class="c">// All jobs are complete</span>
+	pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0);
+}</code></pre></div>
+		<ul>
+			<li>The decls are on the stack of <code>FrameJob</code>. <code>RunJobs</code> copies them, so the array can go away after the call.</li>
+			<li>The values must stay alive until the counter is 0. The jobs use them later, on other threads.</li>
+			<li><code>WaitForCounter</code> with target 32 continues when half of the jobs are complete. It does not free the counter, so you can wait again.</li>
+			<li><code>WaitForCounterAndFree</code> gives the counter back to the pool and sets the pointer to <code>nullptr</code>. Free each counter one time.</li>
+		</ul>
+		<h3>Run a job with no wait</h3>
+		<p>Give <code>nullptr</code> as the counter if no code must wait for the job. The app must then know in a different way that the job is complete. Here, <code>m_workerIndex</code> is not <code>invalidWorkerIndex</code> after the job.</p>
+		<div class="code"><header><span>Example only (do not implement): a job with no counter</span><button type="button">Copy</button></header><pre><code><span class="c">// Stores the index of the worker that runs it</span>
+<span class="k">void</span> StoreWorkerIndexJob(JobSystem*, <span class="k">void</span>* pParam)
+{
+	std::atomic&lt;u32&gt;* pWorkerIndex = static_cast&lt;std::atomic&lt;u32&gt;*&gt;(pParam);
+	pWorkerIndex-&gt;store(GetCurrentWorkerIndex());
+}
+
+<span class="c">// nullptr: no counter, so no code can wait for this job</span>
+JobDecl storeJobDecl{ StoreWorkerIndexJob, &amp;app.m_workerIndex, <span class="s">"StoreWorkerIndexJob"</span> };
+app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span>);</code></pre></div>
+		<h3>Stop</h3>
+		<p>Stop the job system only when all jobs are complete, also the jobs with no counter. Delete it before its heap, because it owns threads and fibers outside the heap.</p>
+		<div class="code"><header><span>Example only (do not implement): stop</span><button type="button">Copy</button></header><pre><code><span class="c">// Stops the workers, then frees the heap. Call it when no job runs.</span>
+<span class="k">void</span> StopExampleApp(ExampleApp&amp; app)
+{
+	CpuHeapAllocator* pAllocator = app.m_jobSystemHeap.GetAllocator();
+	<span class="k">if</span> (pAllocator)
+	{
+		pAllocator-&gt;DeleteObject(app.m_pJobSystem);
+	}
+
+	app.m_jobSystemHeap.Release();
+}</code></pre></div>
+		<p>If a section in a job must hold a lock for a long time, use <code>LockJobMutex</code> and <code>UnlockJobMutex</code>. <a href="chapter13JobMutex.html#why">Chapter 13</a> has an example.</p>
+	</div>
+</section>
+
+<section id="rules">
+	<div class="wrap">
+		<h2>Job rules</h2>
+		<p>A fiber can move between threads, and a worker must never block. Most rules come from these two facts.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Rule</th><th>Reason</th></tr></thead>
+			<tbody>
+				<tr><td>Do not use OS sync objects in jobs: mutex, condition variable, semaphore, <code>Sleep</code>.</td><td>They block the worker and its core. An OS mutex also belongs to one thread, and the fiber can continue on a different thread.</td></tr>
+				<tr><td>Do not do I/O that blocks in jobs. Use an I/O thread that reads data and starts a job.</td><td>The worker blocks. Naughty Dog keeps I/O on system threads.</td></tr>
+				<tr><td>Use <a href="../sync/index.html#rules"><code>AdaptiveLock</code></a> only for short sections. Do not call <code>WaitForCounter</code> while you hold it.</td><td>The fiber can stop with the lock held. Other workers then wait for a fiber that cannot continue.</td></tr>
+				<tr><td>For a long section, use a <code>JobMutex</code> (chapter 13, phase 5). Until phase 5, keep sections short.</td><td>A job that waits for a job mutex stops as a fiber, and its worker runs other jobs.</td></tr>
+				<tr><td>Do not allocate from one <code>CpuHeapAllocator</code> in two jobs at the same time.</td><td>The allocators are not thread-safe. Allocate the job data before <code>RunJobs</code>.</td></tr>
+				<tr><td>Keep the data of <code>m_pParam</code> alive until the counter is 0.</td><td>The job reads it later, on a different thread.</td></tr>
+				<tr><td>Use 128 KiB of stack or less in a job. Put large data on a heap.</td><td>All fibers have one stack size. A stack overflow stops the program.</td></tr>
+				<tr><td>Free each counter one time, with <code>WaitForCounterAndFree</code> or <code>FreeCounter</code>. Free it only when no other code can wait on it.</td><td>The pool gives the counter to the next <code>RunJobs</code>.</td></tr>
+				<tr><td>Do not let more than 128 − workers jobs wait at the same time.</td><td>Each job that waits holds one fiber. With no free fiber, the waits spin, and they can deadlock.</td></tr>
+				<tr><td>Call SDL only on the main thread.</td><td>SDL window and render calls belong to the main thread.</td></tr>
+				<tr><td>Read TLS only through functions in <code>jobSystemThreadLocal.cpp</code>.</td><td>The compiler must read the TLS address again after each wait.</td></tr>
+			</tbody>
+		</table></div>
+	</div>
+</section>
+
+<section id="cmake">
+	<div class="wrap">
+		<h2>CMake</h2>
+		<p>AGENTS.md asks for explicit file lists. Add each new cpp file to <code>add_executable</code>, each new header to <code>target_sources</code>, and the cpp files that the tests use to <code>tests/CMakeLists.txt</code>. Also add MSVC <code>/GT</code> for fiber-safe TLS. The lists show only the files of <code>jobSystem</code>.</p>
+		<div class="code"><header><span>CMakeLists.txt, src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># Root CMakeLists.txt, after add_subdirectory(vendor)</span>
+<span class="c"># Fiber-safe TLS: the compiler reads the TLS address again after each call</span>
+add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
+
+<span class="c"># src/CMakeLists.txt: add_executable(...)</span>
+	jobSystem/jobSystem.cpp
+	jobSystem/jobSystemThreadLocal.cpp
+	jobSystem/jobCounter.cpp
+	jobSystem/jobMutex.cpp
+	jobSystem/fiber/fiber.cpp
+	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
+	jobSystem/workerThread/workerThread.cpp
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
+
+<span class="c"># src/CMakeLists.txt: target_sources(...)</span>
+	jobSystem/jobSystemIncludes.h
+	jobSystem/jobSystemDefines.h
+	jobSystem/jobSystemTypes.h
+	jobSystem/jobCounter.h
+	jobSystem/jobMutex.h
+	jobSystem/jobSystem.h
+	jobSystem/fiber/fiberIncludes.h
+	jobSystem/fiber/fiberTypes.h
+	jobSystem/fiber/fiber.h
+	jobSystem/fiber/platform/win64/win64FiberImpl.h
+	jobSystem/workerThread/workerThreadIncludes.h
+	jobSystem/workerThread/workerThreadDefines.h
+	jobSystem/workerThread/workerThreadTypes.h
+	jobSystem/workerThread/workerThread.h
+	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
+
+<span class="c"># tests/CMakeLists.txt: add the 8 .cpp files above with the ../src/ prefix, and the tests</span>
+	fiberTest.cpp
+	workerThreadTest.cpp
+	jobSystemTest.cpp</code></pre></div>
+		<div class="tests"><b>Tests for this chapter</b>
+			<ul>
+				<li>Job System Runs One Frame Job For Each Frame From A Non-Worker Thread: a frame loop on the main thread</li>
+				<li>Job System Gives Data To Each Frame Job And Its Output Back To The Main Thread: data written before <code>RunJobs</code>, and output after the wait</li>
+			</ul>
+		</div>
+		<div class="keys">
+			<h3>Key points</h3>
+			<ul>
+				<li>Make decls on the stack, call <code>RunJobs</code>, then wait. Keep the job data alive until the counter is 0.</li>
+				<li>Jobs never block a worker: no OS sync objects, no I/O that blocks, no wait with a lock held.</li>
+				<li>The main thread can start jobs and wait for them. Its wait blocks the thread. A wait in a job does not.</li>
+				<li>Data written before <code>RunJobs</code> is visible to the job. Data that the job writes is visible after the wait.</li>
+			</ul>
+		</div>
+		<h3>Questions</h3>
+		<div class="quiz">
+			<details><summary>A job needs a 1 MiB scratch array. Where must it go?</summary><p>On a heap that the job gets before <code>RunJobs</code>. A 1 MiB array on the stack overflows the 128 KiB fiber stack.</p></details>
+			<details><summary>Can a job call SDL_RenderClear?</summary><p>No. SDL render calls belong to the main thread, and a job runs on a worker. The job must give its results to the main thread, and the main thread makes the SDL calls.</p></details>
+			<details><summary>Can FrameJob use pCounter after WaitForCounterAndFree?</summary><p>No. The counter is back in the pool, and the pointer is <code>nullptr</code>. The next <code>RunJobs</code> can use the same counter.</p></details>
+			<details><summary>Why must all jobs be complete before you delete the job system?</summary><p><code>Release</code> stops the workers and must run only when no job runs. A job with no counter can still be in the queue, and then it never runs.</p></details>
+		</div>
+	</div>
+</section>
+</main>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter10IdleWorkers.html"><small>Previous · Chapter 10</small>Idle workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter12TestsAndRoadmap.html"><small>Next · Chapter 12</small>Tests and roadmap</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
+<script src="planScript.js"></script>
+</body>
+</html>

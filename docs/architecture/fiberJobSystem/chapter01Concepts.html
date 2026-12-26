@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 1 of 16 · Ideas</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 16</div><h1>Jobs, fibers and workers</h1><p class="lead">A job system runs small functions on all CPU cores. This chapter gives the words and the main idea. It has no planned code.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a job, a fiber, a worker and a counter are</li><li>tell why a job that waits needs a fiber</li><li>name the four API calls</li><li>tell which ideas come from Persson and which from Naughty Dog</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 1 of 14 · Ideas</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 14</div><h1>Jobs, fibers and workers</h1><p class="lead">A job system runs small functions on all CPU cores. This chapter gives the words and the main idea. It has no planned code.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a job, a fiber, a worker and a counter are</li><li>tell why a job that waits needs a fiber</li><li>name the four API calls</li><li>tell which ideas come from Persson and which from Naughty Dog</li></ul></div></div></div>
 <main>
 <section id="problem">
 	<div class="wrap">
@@ -66,31 +66,10 @@
 				<tr><td><code>FreeCounter(pCounter)</code></td><td>Gives the counter back to the pool with no wait</td></tr>
 			</tbody>
 		</table></div>
-		<p>A typical use: make the job decls on the stack, start them, then wait. Chapter 13 explains this example in full.</p>
-		<div class="code"><header><span>Example only (do not implement): animate all objects</span><button type="button">Copy</button></header><pre><code><span class="c">// Example only. GameObject, Animate() and objectCount are not in the plan. They show the shape of the job code.</span>
-
-<span class="c">// Animation job: one object</span>
-<span class="k">void</span> AnimateObjectJob(JobSystem*, <span class="k">void</span>* pParam)
+		<p>A typical use: make the job decls on the stack, start them, then wait. Chapter 11 shows this code in a small example app.</p>
+		<div class="code"><header><span>Example only (do not implement): start jobs and wait</span><button type="button">Copy</button></header><pre><code>JobCounter* pCounter = <span class="k">nullptr</span>;
+<span class="k">if</span> (pJobSystem-&gt;RunJobs(jobDecls, 64, &amp;pCounter))
 {
-	GameObject* pObject = static_cast&lt;GameObject*&gt;(pParam);
-	pObject-&gt;Animate();
-}
-
-<span class="c">// Kicks one job for each object, then waits. The fiber sleeps and the worker runs other jobs.</span>
-<span class="c">// Call it from a job. From the main thread, WaitForCounterAndFree blocks the thread until the counter is 0.</span>
-<span class="k">void</span> AnimateAllObjects(JobSystem* pJobSystem, GameObject* pObjects)
-{
-	JobDecl jobDecls[objectCount]{};
-	<span class="k">for</span> (u32 objectIndex = 0; objectIndex &lt; objectCount; ++objectIndex)
-	{
-		jobDecls[objectIndex].m_pEntryPoint	= AnimateObjectJob;
-		jobDecls[objectIndex].m_pParam		= &amp;pObjects[objectIndex];
-	}
-
-	JobCounter* pCounter = <span class="k">nullptr</span>;
-	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(jobDecls, objectCount, &amp;pCounter))
-		<span class="k">return</span>;
-
 	pJobSystem-&gt;WaitForCounterAndFree(pCounter, 0);
 }</code></pre></div>
 	</div>
@@ -127,7 +106,7 @@
 				<tr><td>Queue lock</td><td>Spin lock over an atomic bool</td><td>Adaptive mutex: spin, then a system call</td><td><code>AdaptiveLock</code></td></tr>
 				<tr><td>Memory</td><td>All fixed at boot</td><td>Tagged heap, FrameParams</td><td>All fixed at Initialize. No tagged heap.</td></tr>
 				<tr><td>Fiber-safe TLS</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>A separate cpp file and MSVC <code>/GT</code></td></tr>
-				<tr><td>Job mutex, fiber names</td><td>Not in the post</td><td>Yes</td><td>Phases 5 and 4</td></tr>
+				<tr><td>Job mutex</td><td>Not in the post</td><td>Yes</td><td>Phase 5</td></tr>
 			</tbody>
 		</table></div>
 		<div class="keys">
@@ -149,7 +128,7 @@
 </section>
 </main>
 <nav class="pager" aria-label="Chapters"><span></span><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter02WaitAndResume.html"><small>Next · Chapter 2</small>One wait, step by step</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

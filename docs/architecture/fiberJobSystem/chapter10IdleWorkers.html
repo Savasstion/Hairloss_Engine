@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 12 of 16 · The job system</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 12 of 16</div><h1>Idle workers</h1><p class="lead">A worker with no work must not use its core at full power for all of the frame. This chapter shows how an idle worker spins for a short time, then sleeps, and how new work wakes it with no lost wake-up.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell why a worker spins before it sleeps</li><li>name each source of a wake-up</li><li>tell how two fences make a lost wake-up impossible</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 10 of 14 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 10 of 14</div><h1>Idle workers</h1><p class="lead">A worker with no work must not use its core at full power for all of the frame. This chapter shows how an idle worker spins for a short time, then sleeps, and how new work wakes it with no lost wake-up.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell why a worker spins before it sleeps</li><li>name each source of a wake-up</li><li>tell how two fences make a lost wake-up impossible</li></ul></div></div></div>
 <main>
 <section id="idle">
 	<div class="wrap">
@@ -142,8 +142,8 @@ u32 JobSystem::GetSleepingWorkerCount() <span class="k">const</span>
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter11Waiting.html"><small>Previous · Chapter 11</small>Waits on a counter</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter13UsingJobs.html"><small>Next · Chapter 13</small>Jobs in the engine</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter09Waiting.html"><small>Previous · Chapter 9</small>Waits on a counter</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter11WriteJobs.html"><small>Next · Chapter 11</small>Write jobs</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

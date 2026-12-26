@@ -25,7 +25,7 @@
 			</div>
 		</div>
 		<figure class="map">
-			<svg viewBox="0 0 960 450" role="img" aria-label="Include order of the hub. It includes the defines, the types, the std headers, logging and memory, then the OS and framework headers. The window and app modules include the hub first.">
+			<svg viewBox="0 0 960 528" role="img" aria-label="Include order of the hub. It includes the defines, the types, the std headers, the planned utils header, logging and memory, then the OS and framework headers. The window and app modules include the hub first.">
 				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
 				<text class="h" x="20" y="28">platformConfigIncludes.h, in this order</text>
 				<text class="h" x="600" y="28">Modules</text>
@@ -35,14 +35,16 @@
 				<path class="ln" d="M220 190V206" marker-end="url(#ah)"/>
 				<rect class="box" x="20" y="208" width="400" height="64" rx="8"/><text class="t" x="34" y="234" font-weight="800">3. std headers</text><text class="s" x="34" y="256">for the full engine</text>
 				<path class="ln" d="M220 272V288" marker-end="url(#ah)"/>
-				<rect class="box" x="20" y="290" width="400" height="64" rx="8"/><text class="t" x="34" y="316" font-weight="800">4. logging, then memory</text><text class="s" x="34" y="338">no OS or framework types in their headers</text>
+				<rect class="box" x="20" y="290" width="400" height="64" rx="8"/><text class="t" x="34" y="316" font-weight="800">4. platformConfigUtils.h (planned)</text><text class="s" x="34" y="338">CpuPause</text>
 				<path class="ln" d="M220 354V370" marker-end="url(#ah)"/>
-				<rect class="box" x="20" y="372" width="400" height="64" rx="8"/><text class="t" x="34" y="398" font-weight="800">5. win64PlatformIncludes.h</text><text class="s" x="34" y="420">defines, &lt;Windows.h&gt;, &lt;SDL3/SDL.h&gt;, types</text>
+				<rect class="box" x="20" y="372" width="400" height="64" rx="8"/><text class="t" x="34" y="398" font-weight="800">5. logging, then memory</text><text class="s" x="34" y="420">no OS or framework types in their headers</text>
+				<path class="ln" d="M220 436V452" marker-end="url(#ah)"/>
+				<rect class="box" x="20" y="454" width="400" height="64" rx="8"/><text class="t" x="34" y="480" font-weight="800">6. win64PlatformIncludes.h</text><text class="s" x="34" y="502">defines, &lt;Windows.h&gt;, &lt;SDL3/SDL.h&gt;, types</text>
 				<rect class="box" x="600" y="126" width="330" height="64" rx="8"/><text class="t" x="614" y="152" font-weight="800">windowIncludes.h</text><text class="s" x="614" y="174">includes the hub first</text>
-				<rect class="box" x="600" y="290" width="330" height="64" rx="8"/><text class="t" x="614" y="316" font-weight="800">appIncludes.h</text><text class="s" x="614" y="338">includes the hub, then window</text>
-				<path class="ln" d="M420 240H510V158H596" marker-end="url(#ah)"/>
-				<path class="ln" d="M510 240V322H596" marker-end="url(#ah)"/>
-				<text class="s" x="436" y="232">hub</text>
+				<rect class="box" x="600" y="372" width="330" height="64" rx="8"/><text class="t" x="614" y="398" font-weight="800">appIncludes.h</text><text class="s" x="614" y="420">includes the hub, then window</text>
+				<path class="ln" d="M420 281H510V158H596" marker-end="url(#ah)"/>
+				<path class="ln" d="M510 281V404H596" marker-end="url(#ah)"/>
+				<text class="s" x="436" y="273">hub</text>
 			</svg>
 			<figcaption>The hub reads logging and memory before the OS and framework headers. This order controls which types each header can use.</figcaption>
 		</figure>
@@ -56,6 +58,7 @@
 		<div class="tree"><pre>src/platformConfig/
 ├── platformConfigDefines.h          <i>all platform macros</i>
 ├── platformConfigTypes.h            <i>primitive typedefs</i>
+├── <span class="new">platformConfigUtils.h</span>            <i>CpuPause (planned)</i>
 ├── platformConfigIncludes.h         <i>global include hub</i>
 └── platform/win64/
     ├── win64PlatformDefines.h       <i>defines that must come before the OS and framework headers</i>
@@ -104,6 +107,7 @@
 			<li><code>platformConfigDefines.h</code></li>
 			<li><code>platformConfigTypes.h</code></li>
 			<li>The engine-wide std headers</li>
+			<li>Planned: <code>platformConfigUtils.h</code>, for <a href="#pause"><code>CpuPause</code></a></li>
 			<li><code>logging/loggingIncludes.h</code>, then <code>memory/memoryIncludes.h</code></li>
 			<li><code>platform/&lt;tag&gt;/&lt;tag&gt;PlatformIncludes.h</code>: PlatformDefines, <code>&lt;Windows.h&gt;</code>, <code>&lt;SDL3/SDL.h&gt;</code>, PlatformTypes</li>
 		</ol>
@@ -115,9 +119,68 @@
 			<li>Forward-declare types where necessary. For an example, see <code>memoryTypes.h</code>.</li>
 			<li>Templates in headers that come before <code>logging.h</code> cannot call the log functions. Put the log call in a non-template helper in a <code>.cpp</code>. For an example, see <code>CpuHeapAllocator::CheckInitialized</code>.</li>
 		</ul>
+		<h3>Planned change</h3>
+		<p>The job system, its lock and its tests need more std headers. The hub also gets <code>platformConfigUtils.h</code>. It comes after the std headers that it uses, and before logging and memory, so that all modules can use it.</p>
+		<div class="code"><header><span>src/platformConfig/platformConfigIncludes.h (changed)</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#include "platformConfigDefines.h"</span>
+<span class="p">#include "platformConfigTypes.h"</span>
+
+<span class="p">#include &lt;memory&gt;</span>
+<span class="p">#include &lt;new&gt;</span>
+<span class="p">#include &lt;print&gt;</span>
+<span class="p">#include &lt;format&gt;</span>
+<span class="p">#include &lt;string_view&gt;</span>
+<span class="p">#include &lt;cstddef&gt;</span>
+<span class="p">#include &lt;cstdint&gt;</span>
+<span class="p">#include &lt;cstdlib&gt;</span>
+<span class="p">#include &lt;concepts&gt;</span>
+<span class="p">#include &lt;type_traits&gt;</span>
+<span class="p">#include &lt;vector&gt;</span>
+<span class="p">#include &lt;algorithm&gt;</span>
+<span class="p">#include &lt;memory_resource&gt;</span>
+<span class="p">#include &lt;atomic&gt;</span>
+<span class="p">#include &lt;thread&gt;</span>
+<span class="p">#include &lt;chrono&gt;</span>
+
+<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
+<span class="p">	#include &lt;immintrin.h&gt;</span>
+<span class="p">#endif</span>
+
+<span class="p">#include "platformConfigUtils.h"</span>
+
+<span class="p">#include "../logging/loggingIncludes.h"</span>
+<span class="p">#include "../memory/memoryIncludes.h"</span>
+
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)	// Win64</span>
+<span class="p">	#include "platform/win64/win64PlatformIncludes.h"</span>
+<span class="p">#endif</span></code></pre></div>
 		<h3>Framework defines</h3>
 		<p>Some framework defines must come before the framework headers. They are in <code>&lt;tag&gt;PlatformDefines.h</code>, inside a framework guard. For example, <code>SDL_MAIN_USE_CALLBACKS</code> selects the callback entry point of the <a href="../app/index.html#entry">app module</a>.</p>
 		<p><code>SDL_main.h</code> is not in the hub, because it defines <code>main</code>. See the <a href="../app/index.html#sdlmain">app module</a>.</p>
+	</div>
+</section>
+
+<section id="pause">
+	<div class="wrap">
+		<h2>CpuPause</h2>
+		<p class="note"><b>Planned.</b> This code is not in <code>src/</code> yet.</p>
+		<p>Some code spins: it reads a value again and again until it changes. The <a href="../sync/index.html">adaptive lock</a> and the <a href="../fiberJobSystem/index.html">job system</a> do this. A spin loop with no pause uses the core at full power. On a core with Hyper-Threading, it also takes time from the other logical core.</p>
+		<p><code>CpuPause</code> tells the CPU that the code is in a spin loop. On x64, it is the <code>pause</code> instruction. The CPU then waits a short time before the next read. Use it in each spin loop.</p>
+		<div class="code"><header><span>src/platformConfig/platformConfigUtils.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
+
+<span class="p">#pragma region CPU_HINTS</span>
+<span class="c">// Tells the CPU that the caller is in a spin-wait loop</span>
+<span class="c">// Example use: while (isLocked.load()) { CpuPause(); }</span>
+<span class="k">inline</span> <span class="k">void</span> CpuPause()
+{
+<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
+	_mm_pause();
+<span class="p">#else</span>
+	std::this_thread::yield();
+<span class="p">#endif</span>
+}
+<span class="p">#pragma endregion	// CPU_HINTS</span></code></pre></div>
 	</div>
 </section>
 
@@ -140,12 +203,14 @@
 				<li>Only <code>platformConfigDefines.h</code> reads raw compiler macros.</li>
 				<li>Do not change the order of the hub.</li>
 				<li>Logging and memory headers cannot use OS or framework types.</li>
+				<li>Each spin loop calls <code>CpuPause</code>.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Why can <code>logging.h</code> not use an SDL type?</summary><p>The hub reads <code>logging.h</code> before the SDL headers. The type is not declared at that point.</p></details>
 			<details><summary>Why is <code>SDL_MAIN_USE_CALLBACKS</code> in <code>win64PlatformDefines.h</code>?</summary><p>SDL reads this define in its headers. Because of this, it must come before them.</p></details>
+			<details><summary>Why must a spin loop call <code>CpuPause</code>?</summary><p>With no pause, the loop uses the core at full power. On a core with Hyper-Threading, it also takes time from the other logical core.</p></details>
 		</div>
 	</div>
 </section>

@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 2 of 16 · Ideas</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 16</div><h1>One wait, step by step</h1><p class="lead">This chapter follows one wait from start to end, with pictures. It shows what each queue holds at each step. Chapters 10 and 11 show the code of the same steps.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow a fiber from the job queue to the wait list, the ready queue and back</li><li>tell why a worker needs a second fiber for a wait</li><li>tell what happens when the main thread waits</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 2 of 14 · Ideas</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 2 of 14</div><h1>One wait, step by step</h1><p class="lead">This chapter follows one wait from start to end, with pictures. It shows what each queue holds at each step. Chapters 8 and 9 show the code of the same steps.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow a fiber from the job queue to the wait list, the ready queue and back</li><li>tell why a worker needs a second fiber for a wait</li><li>tell what happens when the main thread waits</li></ul></div></div></div>
 <main>
 <section id="flow">
 	<div class="wrap">
@@ -35,7 +35,7 @@
 		<h2>What to look at</h2>
 		<ul>
 			<li><b>Two fibers for one wait.</b> In step 2, the worker cannot continue on fiber A, because A holds the stack of job J. So it takes fiber B from the pool. A wait always needs a second fiber: a free fiber or a ready fiber.</li>
-			<li><b>The counter lock.</b> In step 2, the worker locks counter c before it puts A on the wait list. Fiber B unlocks c after the switch. Chapter 10 explains why the next fiber must do the unlock.</li>
+			<li><b>The counter lock.</b> In step 2, the worker locks counter c before it puts A on the wait list. Fiber B unlocks c after the switch. Chapter 8 explains why the next fiber must do the unlock.</li>
 			<li><b>Who moves A.</b> In step 4, no worker scans for A. The job that sets c to 0 finds A on the wait list of c and moves it.</li>
 			<li><b>A different worker.</b> In step 5, any worker can take A. Job J can start on core 2 and continue on core 5.</li>
 			<li><b>The fiber goes back.</b> In step 5, fiber B is now not in use. It goes back to the pool after the switch, not before it.</li>
@@ -63,13 +63,13 @@
 		<div class="quiz">
 			<details><summary>In step 2, why can the worker not continue on fiber A?</summary><p>Fiber A holds the stack of job J, which waits. If the worker runs a new job on A, that job writes over the stack of J.</p></details>
 			<details><summary>After step 4, two workers sleep. How many workers does FinishJob wake?</summary><p>One. It moved one fiber to the ready queue, so one worker has new work.</p></details>
-			<details><summary>The pool has no free fiber and no ready fiber in step 2. What can the worker do?</summary><p>It must wait for a fiber. It spins until a job on a different worker frees a fiber or makes one ready. Chapter 11 shows this wait, and how the job system finds a deadlock.</p></details>
+			<details><summary>The pool has no free fiber and no ready fiber in step 2. What can the worker do?</summary><p>It must wait for a fiber. It spins until a job on a different worker frees a fiber or makes one ready. Chapter 9 shows this wait, and how the job system finds a deadlock.</p></details>
 		</div>
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter01Concepts.html"><small>Previous · Chapter 1</small>Jobs, fibers and workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter03BaseCode.html"><small>Next · Chapter 3</small>Base code and module layout</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter01Concepts.html"><small>Previous · Chapter 1</small>Jobs, fibers and workers</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter03ModuleLayout.html"><small>Next · Chapter 3</small>Module layout</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

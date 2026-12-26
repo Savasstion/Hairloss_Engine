@@ -12,401 +12,13 @@
 </head>
 <body>
 <header class="top"><a href="index.html">Fiber job system plan</a><span>Appendix · Appendix</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Appendix</div><h1>All planned files</h1><p class="lead">Each planned file in full, in the order of the chapters. Use this page to copy a file or to review a file as a whole.</p></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Appendix</div><h1>All planned files</h1><p class="lead">Each planned file of the job system in full, in the order of the chapters. Use this page to copy a file or to review a file as a whole.</p></div></div></div>
 <main>
-<section id="g0">
+<section id="part1">
 	<div class="wrap">
-		<h2>Base code (chapter 3)</h2>
-		<p>Groups: <a href="#g0">Base code (chapter 3)</a>, <a href="#g1">sync (chapter 4)</a>, <a href="#g2">dataStruct (chapter 5)</a>, <a href="#g3">fiber (chapter 6)</a>, <a href="#g4">workerThread (chapter 7)</a>, <a href="#g5">jobSystem (chapters 8 to 12)</a>, <a href="#g6">App and CMake (chapter 13)</a>, <a href="#g7">Tests (chapter 14)</a>, <a href="#g8">Job mutex (chapter 15)</a>.</p>
-		<div class="code"><header><span>src/platformConfig/platformConfigUtils.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="p">#pragma region CPU_HINTS</span>
-<span class="c">// Tells the CPU that the caller is in a spin-wait loop</span>
-<span class="c">// Example use: while (isLocked.load()) { CpuPause(); }</span>
-<span class="k">inline</span> <span class="k">void</span> CpuPause()
-{
-<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
-	_mm_pause();
-<span class="p">#else</span>
-	std::this_thread::yield();
-<span class="p">#endif</span>
-}
-<span class="p">#pragma endregion	// CPU_HINTS</span></code></pre></div>
-		<div class="code"><header><span>src/platformConfig/platformConfigIncludes.h (changed)</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="p">#include "platformConfigDefines.h"</span>
-<span class="p">#include "platformConfigTypes.h"</span>
-
-<span class="p">#include &lt;memory&gt;</span>
-<span class="p">#include &lt;new&gt;</span>
-<span class="p">#include &lt;print&gt;</span>
-<span class="p">#include &lt;format&gt;</span>
-<span class="p">#include &lt;string_view&gt;</span>
-<span class="p">#include &lt;cstddef&gt;</span>
-<span class="p">#include &lt;cstdint&gt;</span>
-<span class="p">#include &lt;cstdlib&gt;</span>
-<span class="p">#include &lt;concepts&gt;</span>
-<span class="p">#include &lt;type_traits&gt;</span>
-<span class="p">#include &lt;vector&gt;</span>
-<span class="p">#include &lt;algorithm&gt;</span>
-<span class="p">#include &lt;memory_resource&gt;</span>
-<span class="p">#include &lt;atomic&gt;</span>
-<span class="p">#include &lt;thread&gt;</span>
-
-<span class="p">#if defined(HW_X64) || defined(HW_X86)</span>
-<span class="p">	#include &lt;immintrin.h&gt;</span>
-<span class="p">#endif</span>
-
-<span class="p">#include "platformConfigUtils.h"</span>
-
-<span class="p">#include "../logging/loggingIncludes.h"</span>
-<span class="p">#include "../memory/memoryIncludes.h"</span>
-
-<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)	// Win64</span>
-<span class="p">	#include "platform/win64/win64PlatformIncludes.h"</span>
-<span class="p">#endif</span></code></pre></div>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add before protected:)</span><button type="button">Copy</button></header><pre><code>	<span class="c">// Allocates and value-constructs count objects of T. Returns nullptr if the allocator is not initialized or count is not valid.</span>
-	<span class="c">// Example use: u32* pIndices = pAllocator-&gt;NewArray&lt;u32&gt;(256);</span>
-	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
-	T* NewArray(<span class="k">const</span> size_t count)
-	{
-		<span class="c">// The maximum count stops an overflow of count * sizeof(T)</span>
-		<span class="k">if</span> (!CheckInitialized(__FUNCTION__) || !CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
-		{
-			<span class="k">return</span> <span class="k">nullptr</span>;
-		}
-
-		std::pmr::polymorphic_allocator&lt;T&gt; polymorphicAllocator(GetMemoryResource());
-		T* pArray = polymorphicAllocator.allocate(count);
-		std::uninitialized_value_construct_n(pArray, count);
-
-		<span class="k">return</span> pArray;
-	}
-
-	<span class="c">// Destroys count objects, frees the array and sets the pointer to nullptr. Use the same count as in NewArray.</span>
-	<span class="c">// Example use: pAllocator-&gt;DeleteArray(pIndices, 256);</span>
-	<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
-	b8 DeleteArray(T*&amp; pArray, <span class="k">const</span> size_t count)
-	{
-		<span class="k">if</span> (!pArray)
-		{
-			<span class="k">return</span> <span class="k">true</span>;
-		}
-
-		<span class="c">// A count that is not valid frees the wrong size: keep the array</span>
-		<span class="k">if</span> (!CheckArrayCount(__FUNCTION__, count, SIZE_MAX / <span class="k">sizeof</span>(T)))
-		{
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		std::destroy_n(pArray, count);
-
-		<span class="c">// The allocator is released, but the heap memory is still there: do not free</span>
-		<span class="k">if</span> (!CheckInitialized(__FUNCTION__))
-		{
-			pArray = <span class="k">nullptr</span>;
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		std::pmr::polymorphic_allocator&lt;T&gt; polymorphicAllocator(GetMemoryResource());
-		polymorphicAllocator.deallocate(pArray, count);
-		pArray = <span class="k">nullptr</span>;
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}</code></pre></div>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.h (add under protected:)</span><button type="button">Copy</button></header><pre><code>	b8 CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>;</code></pre></div>
-		<div class="code"><header><span>src/memory/allocator/cpuHeapAllocator.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code><span class="c">// Checks that an array count is 1 to maxCount. NewArray and DeleteArray call it, because templates in the header cannot log.</span>
-b8 CpuHeapAllocator::CheckArrayCount(<span class="k">const</span> char* pCallerName, <span class="k">const</span> size_t count, <span class="k">const</span> size_t maxCount) <span class="k">const</span>
-{
-	<span class="k">if</span> (count == 0 || count &gt; maxCount)
-	{
-		DebugLogError(
-			<span class="s">"{}: Array count {} is not valid. Use 1 to {}"</span>,
-			pCallerName,
-			count,
-			maxCount
-		);
-
-		<span class="k">return</span> <span class="k">false</span>;
-	}
-
-	<span class="k">return</span> <span class="k">true</span>;
-}</code></pre></div>
-	</div>
-</section>
-<section id="g1">
-	<div class="wrap">
-		<h2>sync (chapter 4)</h2>
-		<div class="code"><header><span>src/sync/syncIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
-
-<span class="p">#include "syncDefines.h"</span>
-
-<span class="p">#include "adaptiveLock.h"</span></code></pre></div>
-		<div class="code"><header><span>src/sync/syncDefines.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// AdaptiveLock</span>
-<span class="k">constexpr</span> u32 adaptiveLockSpinCount = 256;	<span class="c">// CpuPause loops before the OS wait</span></code></pre></div>
-		<div class="code"><header><span>src/sync/adaptiveLock.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// Lock for short sections. It spins first, then waits in the OS until an unlock.</span>
-<span class="c">// m_state: 0 = unlocked, 1 = locked, 2 = locked and a thread can wait in the OS.</span>
-<span class="c">// No thread owns it. Because of this, one thread or fiber can lock it, and a different one can unlock it.</span>
-<span class="c">// Lock(): if the OS stops the holder, the other threads do not spin for all of that time. They wait in the OS.</span>
-<span class="c">// Lock(): do not wait for a counter while you hold it. The job system is the only exception.</span>
-<span class="k">class</span> AdaptiveLock
-{
-<span class="k">public</span>:
-	std::atomic&lt;u32&gt; m_state;
-
-	AdaptiveLock();
-	~AdaptiveLock();
-	AdaptiveLock(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
-	AdaptiveLock&amp; <span class="k">operator</span>=(<span class="k">const</span> AdaptiveLock&amp;) = <span class="k">delete</span>;
-	b8 Clear();
-	b8 Release();
-
-	<span class="k">void</span> Lock();
-	b8 TryLock();
-	<span class="k">void</span> Unlock();
-};</code></pre></div>
-		<div class="code"><header><span>src/sync/adaptiveLock.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "syncIncludes.h"</span>
-
-AdaptiveLock::AdaptiveLock()
-{
-	Clear();
-}
-
-AdaptiveLock::~AdaptiveLock()
-{
-	Release();
-}
-
-b8 AdaptiveLock::Clear()
-{
-	m_state.store(0, std::memory_order_relaxed);
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-b8 AdaptiveLock::Release()
-{
-	Clear();
-
-	<span class="k">return</span> <span class="k">true</span>;
-}
-
-<span class="c">// Spins for adaptiveLockSpinCount tries, because most holders unlock soon.</span>
-<span class="c">// Then it sets the state to 2 and waits in the OS (std::atomic wait). Unlock() wakes one waiter.</span>
-<span class="c">// A thread that wakes sets the state to 2 again, because more threads can wait.</span>
-<span class="k">void</span> AdaptiveLock::Lock()
-{
-	<span class="c">// Spin</span>
-	<span class="k">for</span> (u32 spinIndex = 0; spinIndex &lt; adaptiveLockSpinCount; ++spinIndex)
-	{
-		u32 expectedState = 0;
-		<span class="k">if</span> (m_state.load(std::memory_order_relaxed) == 0 &amp;&amp; m_state.compare_exchange_weak(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed))
-		{
-			<span class="k">return</span>;
-		}
-
-		CpuPause();
-	}
-
-	<span class="c">// OS wait</span>
-	<span class="k">while</span> (m_state.exchange(2, std::memory_order_acquire) != 0)
-	{
-		m_state.wait(2, std::memory_order_relaxed);
-	}
-}
-
-b8 AdaptiveLock::TryLock()
-{
-	u32 expectedState = 0;
-
-	<span class="k">return</span> m_state.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
-}
-
-<span class="c">// Wakes one waiter only if a thread can wait in the OS</span>
-<span class="k">void</span> AdaptiveLock::Unlock()
-{
-	<span class="k">if</span> (m_state.exchange(0, std::memory_order_release) == 2)
-	{
-		m_state.notify_one();
-	}
-}</code></pre></div>
-	</div>
-</section>
-<section id="g2">
-	<div class="wrap">
-		<h2>dataStruct (chapter 5)</h2>
-		<div class="code"><header><span>src/dataStruct/dataStructIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
-<span class="p">#include "../sync/syncIncludes.h"</span>
-
-<span class="p">#include "mpmcQueue.h"</span></code></pre></div>
-		<div class="code"><header><span>src/dataStruct/mpmcQueue.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
-
-<span class="c">// Bounded multi-producer, multi-consumer FIFO queue. A fixed-size ring buffer under an AdaptiveLock.</span>
-<span class="c">// m_pAllocator: not owned. It must stay alive longer than the queue.</span>
-<span class="c">// Initialize(): allocates all items. Call it before other threads use the queue. After it, nothing allocates.</span>
-<span class="c">// TryPush(): returns false only if the queue is full. TryPop(): returns false only if the queue is empty.</span>
-<span class="c">// The lock makes the results exact. If the OS stops a thread in a push or a pop, the other threads spin, then wait in the OS.</span>
-<span class="c">// IsEmpty(), GetCount(): a snapshot with no lock. It can be old. Use it only to skip a TryPop() that has no use.</span>
-<span class="c">// Do not wait or switch fibers in a push or a pop.</span>
-<span class="c">// Example use: MpmcQueue&lt;u32&gt; freeFibers; freeFibers.Initialize(pAllocator, 128); freeFibers.TryPush(7);</span>
-<span class="k">template</span>&lt;<span class="k">typename</span> T&gt;
-<span class="k">class</span> MpmcQueue
-{
-<span class="k">public</span>:
-	CpuHeapAllocator* m_pAllocator;
-	T* m_pItems;
-	u32 m_capacity;
-	u32 m_popIndex;				<span class="c">// oldest item</span>
-	std::atomic&lt;u32&gt; m_count;	<span class="c">// written under m_lock</span>
-	AdaptiveLock m_lock;
-
-	MpmcQueue()
-	{
-		Clear();
-	}
-
-	~MpmcQueue()
-	{
-		Release();
-	}
-
-	MpmcQueue(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
-	MpmcQueue&amp; <span class="k">operator</span>=(<span class="k">const</span> MpmcQueue&amp;) = <span class="k">delete</span>;
-
-	b8 Clear()
-	{
-		m_pAllocator	= <span class="k">nullptr</span>;
-		m_pItems		= <span class="k">nullptr</span>;
-		m_capacity		= 0;
-		m_popIndex		= 0;
-		m_count.store(0, std::memory_order_relaxed);
-		m_lock.Clear();
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}
-
-	b8 Release()
-	{
-		b8 isReleased = <span class="k">true</span>;
-		<span class="k">if</span> (m_pAllocator &amp;&amp; m_pItems)
-		{
-			isReleased = m_pAllocator-&gt;DeleteArray(m_pItems, m_capacity);
-			<span class="k">if</span> (!isReleased)
-			{
-				DebugLogError(
-					<span class="s">"{}: Item array deletion for {} items failed"</span>,
-					__FUNCTION__,
-					m_capacity
-				);
-			}
-		}
-
-		Clear();
-
-		<span class="k">return</span> isReleased;
-	}
-
-	b8 Initialize(CpuHeapAllocator* pAllocator, <span class="k">const</span> u32 capacity)
-	{
-		<span class="k">if</span> (m_pItems || !pAllocator || capacity == 0)
-		{
-			DebugLogError(
-				<span class="s">"{}: Needs an allocator, a capacity above 0 and no earlier Initialize. Capacity: {}"</span>,
-				__FUNCTION__,
-				capacity
-			);
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		m_pItems = pAllocator-&gt;NewArray&lt;T&gt;(capacity);
-		<span class="k">if</span> (!m_pItems)
-		{
-			DebugLogError(
-				<span class="s">"{}: Item array allocation for {} items failed"</span>,
-				__FUNCTION__,
-				capacity
-			);
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		m_pAllocator	= pAllocator;
-		m_capacity		= capacity;
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}
-
-	b8 TryPush(<span class="k">const</span> T&amp; value)
-	{
-		m_lock.Lock();
-
-		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
-		<span class="k">if</span> (count == m_capacity)
-		{
-			m_lock.Unlock();
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		m_pItems[(m_popIndex + count) % m_capacity] = value;
-		m_count.store(count + 1, std::memory_order_relaxed);
-
-		m_lock.Unlock();
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}
-
-	b8 TryPop(T&amp; outValue)
-	{
-		m_lock.Lock();
-
-		<span class="k">const</span> u32 count = m_count.load(std::memory_order_relaxed);
-		<span class="k">if</span> (count == 0)
-		{
-			m_lock.Unlock();
-
-			<span class="k">return</span> <span class="k">false</span>;
-		}
-
-		outValue	= m_pItems[m_popIndex];
-		m_popIndex	= (m_popIndex + 1) % m_capacity;
-		m_count.store(count - 1, std::memory_order_relaxed);
-
-		m_lock.Unlock();
-
-		<span class="k">return</span> <span class="k">true</span>;
-	}
-
-	b8 IsEmpty() <span class="k">const</span>
-	{
-		<span class="k">return</span> m_count.load(std::memory_order_relaxed) == 0;
-	}
-
-	u32 GetCount() <span class="k">const</span>
-	{
-		<span class="k">return</span> m_count.load(std::memory_order_relaxed);
-	}
-
-	u32 GetCapacity() <span class="k">const</span>
-	{
-		<span class="k">return</span> m_capacity;
-	}
-};</code></pre></div>
-	</div>
-</section>
-<section id="g3">
-	<div class="wrap">
-		<h2>fiber (chapter 6)</h2>
+		<h2>fiber (chapter 4)</h2>
+		<p>Groups: <a href="#part1">fiber (chapter 4)</a>, <a href="#part2">workerThread (chapter 5)</a>, <a href="#part3">jobSystem (chapters 6 to 10)</a>, <a href="#part4">CMake (chapter 11)</a>, <a href="#part5">Tests (chapter 12)</a>, <a href="#part6">Job mutex (chapter 13)</a>.</p>
+		<p>The code of the other modules is in their docs: <a href="../sync/index.html">sync</a>, <a href="../dataStruct/index.html">dataStruct</a>, <a href="../memory/chapter02Allocators.html#arrays">memory</a> and <a href="../platformConfig/index.html#pause">platformConfig</a>.</p>
 		<div class="code"><header><span>src/jobSystem/fiber/fiberIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
 <span class="p">#include "../jobSystemIncludes.h"</span>
@@ -792,9 +404,9 @@ b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
 <span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
 	</div>
 </section>
-<section id="g4">
+<section id="part2">
 	<div class="wrap">
-		<h2>workerThread (chapter 7)</h2>
+		<h2>workerThread (chapter 5)</h2>
 		<div class="code"><header><span>src/jobSystem/workerThread/workerThreadIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
 <span class="p">#include "../jobSystemIncludes.h"</span>
@@ -1288,9 +900,9 @@ DWORD WINAPI WorkerThreadImpl::NativeThreadEntry(<span class="k">void</span>* pP
 <span class="p">#endif	// OS_WINDOWS &amp;&amp; HW_X64</span></code></pre></div>
 	</div>
 </section>
-<section id="g5">
+<section id="part3">
 	<div class="wrap">
-		<h2>jobSystem (chapters 8 to 12)</h2>
+		<h2>jobSystem (chapters 6 to 10)</h2>
 		<div class="code"><header><span>src/jobSystem/jobSystemIncludes.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
 <span class="p">#include "../platformConfig/platformConfigIncludes.h"</span>
@@ -3015,207 +2627,14 @@ u32 GetCurrentWorkerIndex()
 }</code></pre></div>
 	</div>
 </section>
-<section id="g6">
+<section id="part4">
 	<div class="wrap">
-		<h2>App and CMake (chapter 13)</h2>
-		<div class="code"><header><span>src/app/appTypes.h (changed)</span><button type="button">Copy</button></header><pre><code><span class="c">// Root state of the app. GetAppState() gives the single static instance.</span>
-<span class="c">// m_pFrameCounter: only SDL_AppIterate and SDL_AppQuit use it, on the main thread.</span>
-<span class="k">struct</span> AppState
-{
-	<span class="c">// Main app memory. Use it for objects that stay alive for a long time, for example systems.</span>
-	CpuHeap m_appHeap;
-
-	<span class="c">// Job system memory. Monotonic, because the job system allocates only in Initialize().</span>
-	CpuHeap m_jobSystemHeap;
-
-	<span class="c">// App objects</span>
-	Window* m_pWindow = <span class="k">nullptr</span>;
-
-	<span class="c">// App main systems</span>
-	JobSystem* m_pJobSystem = <span class="k">nullptr</span>;
-<span class="p">#if defined(FW_SDL3)</span>
-	<span class="c">// TODO : Make own Graphic System</span>
-	SDL_Renderer* m_pRenderer = <span class="k">nullptr</span>;
-<span class="p">#endif	// FW_SDL3</span>
-
-	<span class="c">// Frame job</span>
-	JobCounter* m_pFrameCounter = <span class="k">nullptr</span>;	<span class="c">// counter of the last frame job</span>
-};</code></pre></div>
-		<div class="code"><header><span>src/app/appFrame.h (new)</span><button type="button">Copy</button></header><pre><code><span class="c">// Frame job. It runs all frame work as jobs.</span>
-<span class="c">// Example use: JobDecl frameJobDecl{ UpdateFrameJob, pState, "UpdateFrameJob" };</span>
-<span class="k">void</span> UpdateFrameJob(JobSystem*, <span class="k">void</span>* pParam);</code></pre></div>
-		<div class="code"><header><span>src/app/appFrame.cpp (new)</span><button type="button">Copy</button></header><pre><code><span class="c">// Runs all work of one frame. SDL_AppIterate starts it, and the next SDL_AppIterate waits for it.</span>
-<span class="c">// The parameter is the AppState. Do not use SDL objects here: they belong to the main thread.</span>
-<span class="c">// Each engine system starts its jobs here and waits for its counter. The fiber sleeps while it waits.</span>
-<span class="c">// Each system designs how its data goes between the main thread and this job.</span>
-<span class="k">void</span> UpdateFrameJob(JobSystem*, <span class="k">void</span>*)
-{
-	<span class="c">// TODO : Run the work of the engine systems as jobs</span>
-}</code></pre></div>
-		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppInit (part, after the app heap)</span><button type="button">Copy</button></header><pre><code>	<span class="k">if</span> (!appHeap.AllocateHeap(cpuHeapDesc))
-		<span class="k">return</span> SDL_APP_FAILURE;
-
-	CpuHeapAllocator* pAppAllocator = appHeap.GetAllocator();
-
-	<span class="c">// Job system heap creation</span>
-	CpuHeap&amp; jobSystemHeap = pState-&gt;m_jobSystemHeap;
-
-	CpuHeapCreationDesc jobSystemHeapDesc
-	{
-		defaultJobSystemHeapCapacityInBytes,
-		0,
-		AllocatorType::MONOTONIC
-	};
-
-	<span class="k">if</span> (!jobSystemHeap.AllocateHeap(jobSystemHeapDesc))
-	{
-		LogError(
-			<span class="s">"{}: Job system heap allocation failed"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> SDL_APP_FAILURE;
-	}
-
-	CpuHeapAllocator* pJobSystemAllocator = jobSystemHeap.GetAllocator();
-
-	<span class="c">// Job system creation, before the window. It locks the main thread to the first available core.</span>
-	JobSystem*&amp; pJobSystem = pState-&gt;m_pJobSystem;
-	JobSystemCreationDesc jobSystemDesc
-	{
-		0,
-		defaultFiberCount, defaultFiberStackSizeInBytes,
-		defaultJobQueueCapacity,
-		defaultJobCounterCount
-	};
-
-	pJobSystem = pJobSystemAllocator-&gt;NewObject&lt;JobSystem&gt;(pJobSystemAllocator);
-	<span class="k">if</span> (!pJobSystem)
-	{
-		LogError(
-			<span class="s">"{}: Job system allocation failed"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> SDL_APP_FAILURE;
-	}
-
-	<span class="k">if</span> (!pJobSystem-&gt;Initialize(jobSystemDesc))
-	{
-		LogError(
-			<span class="s">"{}: Job system initialization failed"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> SDL_APP_FAILURE;
-	}
-
-	<span class="c">// App Window creation</span>
-	...</code></pre></div>
-		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppIterate</span><button type="button">Copy</button></header><pre><code><span class="c">// SDL calls this function one time for each frame. The main thread does only SDL work.</span>
-<span class="c">// Order: wait for the last frame job, start the frame job of this frame, then present as now.</span>
-<span class="c">// The frame job runs while the main thread presents and reads SDL events.</span>
-SDL_AppResult SDL_AppIterate(<span class="k">void</span>* pAppState)
-{
-	AppState* pState = static_cast&lt;AppState*&gt;(pAppState);
-	JobSystem* pJobSystem = pState-&gt;m_pJobSystem;
-
-	<span class="c">// Last frame job. The main thread blocks until it ends.</span>
-	<span class="k">if</span> (pState-&gt;m_pFrameCounter &amp;&amp; !pJobSystem-&gt;WaitForCounterAndFree(pState-&gt;m_pFrameCounter, 0))
-	{
-		LogError(
-			<span class="s">"{}: Wait for the last frame job failed"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> SDL_APP_FAILURE;
-	}
-
-	<span class="c">// Frame job of this frame</span>
-	JobDecl frameJobDecl
-	{
-		UpdateFrameJob, pState,
-		<span class="s">"UpdateFrameJob"</span>
-	};
-
-	<span class="k">if</span> (!pJobSystem-&gt;RunJobs(&amp;frameJobDecl, 1, &amp;pState-&gt;m_pFrameCounter))
-	{
-		LogError(
-			<span class="s">"{}: Frame job start failed"</span>,
-			__FUNCTION__
-		);
-
-		<span class="k">return</span> SDL_APP_FAILURE;
-	}
-
-	<span class="c">// Present: no change</span>
-	<span class="k">auto</span>* pRenderer = pState-&gt;m_pRenderer;
-
-	SDL_SetRenderDrawColor(pRenderer, 30, 30, 30, 255);
-	SDL_RenderClear(pRenderer);
-	SDL_RenderPresent(pRenderer);
-
-	<span class="k">return</span> SDL_APP_CONTINUE;
-}</code></pre></div>
-		<div class="code"><header><span>src/app/platform/win64/win64App.cpp: SDL_AppQuit</span><button type="button">Copy</button></header><pre><code><span class="c">// SDL calls this function one time when the app stops. SDL also calls it after SDL_AppInit fails.</span>
-<span class="c">// Releases in the reverse order: the frame job, the renderer, the engine objects, then the heaps. Each heap deletes its allocator.</span>
-<span class="c">// Each step checks for nullptr, because SDL_AppInit can stop before it completes all steps.</span>
-<span class="k">void</span> SDL_AppQuit(<span class="k">void</span>* pAppState, SDL_AppResult)
-{
-	DebugLog(
-		<span class="s">"{}: Quitting app"</span>,
-		__FUNCTION__
-	);
-
-	AppState* pState = static_cast&lt;AppState*&gt;(pAppState);
-	<span class="k">if</span> (pState)
-	{
-		<span class="c">// Last frame job first, because it reads AppState</span>
-		<span class="k">if</span> (pState-&gt;m_pJobSystem &amp;&amp; pState-&gt;m_pFrameCounter)
-		{
-			<span class="k">if</span> (!pState-&gt;m_pJobSystem-&gt;WaitForCounterAndFree(pState-&gt;m_pFrameCounter, 0))
-			{
-				LogError(
-					<span class="s">"{}: Wait for the last frame job failed"</span>,
-					__FUNCTION__
-				);
-			}
-		}
-
-		<span class="c">// Renderer before window</span>
-		<span class="k">if</span> (pState-&gt;m_pRenderer)
-		{
-			SDL_DestroyRenderer(pState-&gt;m_pRenderer);
-			pState-&gt;m_pRenderer = <span class="k">nullptr</span>;
-		}
-
-		<span class="c">// Engine objects before their heaps, because each heap deletes its allocator</span>
-		CpuHeapAllocator* pAppAllocator = pState-&gt;m_appHeap.GetAllocator();
-		<span class="k">if</span> (pAppAllocator)
-		{
-			pAppAllocator-&gt;DeleteObject(pState-&gt;m_pWindow);
-		}
-
-		<span class="c">// Job system owns OS threads and fibers outside its heap</span>
-		CpuHeapAllocator* pJobSystemAllocator = pState-&gt;m_jobSystemHeap.GetAllocator();
-		<span class="k">if</span> (pJobSystemAllocator)
-		{
-			pJobSystemAllocator-&gt;DeleteObject(pState-&gt;m_pJobSystem);
-		}
-
-		<span class="c">// Root memory last</span>
-		pState-&gt;m_jobSystemHeap.Release();
-		pState-&gt;m_appHeap.Release();
-	}
-
-	SDL_Quit();
-}</code></pre></div>
+		<h2>CMake (chapter 11)</h2>
 		<div class="code"><header><span>CMakeLists.txt, src/CMakeLists.txt and tests/CMakeLists.txt</span><button type="button">Copy</button></header><pre><code><span class="c"># Root CMakeLists.txt, after add_subdirectory(vendor)</span>
 <span class="c"># Fiber-safe TLS: the compiler reads the TLS address again after each call</span>
 add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
 
 <span class="c"># src/CMakeLists.txt: add_executable(...)</span>
-	sync/adaptiveLock.cpp
 	jobSystem/jobSystem.cpp
 	jobSystem/jobSystemThreadLocal.cpp
 	jobSystem/jobCounter.cpp
@@ -3224,15 +2643,8 @@ add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
 	jobSystem/fiber/platform/win64/win64FiberImpl.cpp
 	jobSystem/workerThread/workerThread.cpp
 	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.cpp
-	app/appFrame.cpp
 
 <span class="c"># src/CMakeLists.txt: target_sources(...)</span>
-	platformConfig/platformConfigUtils.h
-	sync/syncIncludes.h
-	sync/syncDefines.h
-	sync/adaptiveLock.h
-	dataStruct/dataStructIncludes.h
-	dataStruct/mpmcQueue.h
 	jobSystem/jobSystemIncludes.h
 	jobSystem/jobSystemDefines.h
 	jobSystem/jobSystemTypes.h
@@ -3248,319 +2660,16 @@ add_compile_options($&lt;$&lt;COMPILE_LANG_AND_ID:CXX,MSVC&gt;:/GT&gt;)
 	jobSystem/workerThread/workerThreadTypes.h
 	jobSystem/workerThread/workerThread.h
 	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
-	app/appFrame.h
 
-<span class="c"># tests/CMakeLists.txt: add the 9 job system .cpp files above (not app/appFrame.cpp) with the ../src/ prefix, and the tests</span>
-	syncTest.cpp
-	dataStructTest.cpp
+<span class="c"># tests/CMakeLists.txt: add the 8 .cpp files above with the ../src/ prefix, and the tests</span>
 	fiberTest.cpp
 	workerThreadTest.cpp
 	jobSystemTest.cpp</code></pre></div>
 	</div>
 </section>
-<section id="g7">
+<section id="part5">
 	<div class="wrap">
-		<h2>Tests (chapter 14)</h2>
-		<div class="code"><header><span>tests/syncTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
-
-TEST_CASE(<span class="s">"AdaptiveLock TryLock Fails While Locked"</span>, <span class="s">"[sync]"</span>)
-{
-	AdaptiveLock lock;
-
-	REQUIRE(lock.TryLock());
-	REQUIRE(!lock.TryLock());
-
-	lock.Unlock();
-	REQUIRE(lock.TryLock());
-
-	lock.Unlock();
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Protects A Shared Value"</span>, <span class="s">"[sync]"</span>)
-{
-	<span class="k">constexpr</span> u32 threadCount		= 4;
-	<span class="k">constexpr</span> u32 incrementCount	= 100000;
-
-	AdaptiveLock lock;
-	u64 sharedValue = 0;
-
-	std::thread threads[threadCount];
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread = std::thread([&amp;lock, &amp;sharedValue]()
-		{
-			<span class="k">for</span> (u32 incrementIndex = 0; incrementIndex &lt; incrementCount; ++incrementIndex)
-			{
-				lock.Lock();
-				++sharedValue;
-				lock.Unlock();
-			}
-		});
-	}
-
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread.join();
-	}
-
-	REQUIRE(sharedValue == static_cast&lt;u64&gt;(threadCount) * incrementCount);
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Waits In The OS While The Holder Keeps It"</span>, <span class="s">"[sync]"</span>)
-{
-	<span class="k">constexpr</span> u32 threadCount = 3;
-
-	AdaptiveLock lock;
-	u32 sharedValue = 0;
-
-	<span class="c">// The main thread holds the lock much longer than the spin</span>
-	lock.Lock();
-
-	std::thread threads[threadCount];
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread = std::thread([&amp;lock, &amp;sharedValue]()
-		{
-			lock.Lock();
-			++sharedValue;
-			lock.Unlock();
-		});
-	}
-
-	std::this_thread::sleep_for(std::chrono::milliseconds(20));
-
-	<span class="c">// State 2: one or more threads wait in the OS</span>
-	REQUIRE(lock.m_state.load() == 2);
-	REQUIRE(sharedValue == 0);
-
-	lock.Unlock();
-	<span class="k">for</span> (std::thread&amp; thread : threads)
-	{
-		thread.join();
-	}
-
-	REQUIRE(sharedValue == threadCount);
-	REQUIRE(lock.m_state.load() == 0);
-}
-
-TEST_CASE(<span class="s">"AdaptiveLock Unlocks On A Different Thread"</span>, <span class="s">"[sync]"</span>)
-{
-	AdaptiveLock lock;
-	lock.Lock();
-
-	std::thread unlockThread([&amp;lock]()
-	{
-		lock.Unlock();
-	});
-
-	unlockThread.join();
-
-	REQUIRE(lock.TryLock());
-	lock.Unlock();
-}</code></pre></div>
-		<div class="code"><header><span>tests/dataStructTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
-
-TEST_CASE(<span class="s">"MpmcQueue Pops In Push Order"</span>, <span class="s">"[dataStruct]"</span>)
-{
-	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
-
-	<span class="c">// Capacity 6: any capacity above 0 is valid. Three laps move the pop index past the end.</span>
-	MpmcQueue&lt;u32&gt; queue;
-	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
-
-	<span class="k">for</span> (u32 lapIndex = 0; lapIndex &lt; 3; ++lapIndex)
-	{
-		<span class="k">for</span> (u32 value = 0; value &lt; 6; ++value)
-		{
-			REQUIRE(queue.TryPush(lapIndex * 6 + value));
-		}
-
-		<span class="c">// Full</span>
-		REQUIRE(!queue.TryPush(99));
-		REQUIRE(queue.GetCount() == 6);
-
-		<span class="k">for</span> (u32 value = 0; value &lt; 4; ++value)
-		{
-			u32 poppedValue = 0;
-			REQUIRE(queue.TryPop(poppedValue));
-			REQUIRE(poppedValue == lapIndex * 6 + value);
-		}
-
-		<span class="c">// Two more pushes wrap around the end of the buffer</span>
-		REQUIRE(queue.TryPush(100));
-		REQUIRE(queue.TryPush(101));
-
-		<span class="k">const</span> u32 expectedValues[4]{ lapIndex * 6 + 4, lapIndex * 6 + 5, 100, 101 };
-		<span class="k">for</span> (<span class="k">const</span> u32 expectedValue : expectedValues)
-		{
-			u32 poppedValue = 0;
-			REQUIRE(queue.TryPop(poppedValue));
-			REQUIRE(poppedValue == expectedValue);
-		}
-
-		<span class="c">// Empty</span>
-		u32 poppedValue = 0;
-		REQUIRE(!queue.TryPop(poppedValue));
-		REQUIRE(queue.IsEmpty());
-	}
-
-	REQUIRE(queue.Release());
-}
-
-TEST_CASE(<span class="s">"MpmcQueue Rejects A Bad Initialize"</span>, <span class="s">"[dataStruct]"</span>)
-{
-	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
-
-	MpmcQueue&lt;u32&gt; queue;
-	REQUIRE(!queue.Initialize(<span class="k">nullptr</span>, 8));
-	REQUIRE(!queue.Initialize(heap.GetAllocator(), 0));
-	REQUIRE(queue.Initialize(heap.GetAllocator(), 6));
-	REQUIRE(!queue.Initialize(heap.GetAllocator(), 8));
-
-	REQUIRE(queue.Release());
-}
-
-TEST_CASE(<span class="s">"MpmcQueue Gives Each Value One Time With Many Threads"</span>, <span class="s">"[dataStruct]"</span>)
-{
-	<span class="k">constexpr</span> u32 producerCount		= 4;
-	<span class="k">constexpr</span> u32 consumerCount		= 4;
-	<span class="k">constexpr</span> u32 valuesPerProducer	= 25000;
-	<span class="k">constexpr</span> u32 totalValueCount	= producerCount * valuesPerProducer;
-
-	TestCpuHeap heap(KB(64), AllocatorType::FREE_LIST);
-
-	MpmcQueue&lt;u32&gt; queue;
-	REQUIRE(queue.Initialize(heap.GetAllocator(), 1024));
-
-	<span class="k">static</span> std::atomic&lt;u32&gt; popCounts[totalValueCount];
-	<span class="k">for</span> (std::atomic&lt;u32&gt;&amp; popCount : popCounts)
-	{
-		popCount.store(0, std::memory_order_relaxed);
-	}
-
-	std::atomic&lt;u32&gt; poppedTotal = 0;
-
-	std::thread producers[producerCount];
-	<span class="k">for</span> (u32 producerIndex = 0; producerIndex &lt; producerCount; ++producerIndex)
-	{
-		producers[producerIndex] = std::thread([&amp;queue, producerIndex]()
-		{
-			<span class="k">for</span> (u32 valueIndex = 0; valueIndex &lt; valuesPerProducer; ++valueIndex)
-			{
-				<span class="k">const</span> u32 value = producerIndex * valuesPerProducer + valueIndex;
-				<span class="k">while</span> (!queue.TryPush(value))
-				{
-					CpuPause();
-				}
-			}
-		});
-	}
-
-	std::thread consumers[consumerCount];
-	<span class="k">for</span> (std::thread&amp; consumer : consumers)
-	{
-		consumer = std::thread([&amp;queue, &amp;poppedTotal]()
-		{
-			<span class="k">while</span> (poppedTotal.load(std::memory_order_relaxed) &lt; totalValueCount)
-			{
-				u32 value = 0;
-				<span class="k">if</span> (queue.TryPop(value))
-				{
-					popCounts[value].fetch_add(1, std::memory_order_relaxed);
-					poppedTotal.fetch_add(1, std::memory_order_relaxed);
-				}
-				<span class="k">else</span>
-				{
-					CpuPause();
-				}
-			}
-		});
-	}
-
-	<span class="k">for</span> (std::thread&amp; producer : producers)
-	{
-		producer.join();
-	}
-
-	<span class="k">for</span> (std::thread&amp; consumer : consumers)
-	{
-		consumer.join();
-	}
-
-	b8 isEachValuePoppedOneTime = <span class="k">true</span>;
-	<span class="k">for</span> (<span class="k">const</span> std::atomic&lt;u32&gt;&amp; popCount : popCounts)
-	{
-		isEachValuePoppedOneTime = isEachValuePoppedOneTime &amp;&amp; popCount.load() == 1;
-	}
-
-	REQUIRE(poppedTotal.load() == totalValueCount);
-	REQUIRE(isEachValuePoppedOneTime);
-	REQUIRE(queue.Release());
-}</code></pre></div>
-		<div class="code"><header><span>tests/cpuHeapFreeListAllocatorTest.cpp (add at the end)</span><button type="button">Copy</button></header><pre><code>namespace
-{
-	<span class="k">struct</span> ArrayElement
-	{
-		u64 m_value;
-
-		ArrayElement() : m_value(7) { ++constructedCount; }
-		~ArrayElement() { ++destructedCount; }
-	};
-}
-
-TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray Constructs And DeleteArray Destroys"</span>, <span class="s">"[memory]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-	constructedCount	= 0;
-	destructedCount		= 0;
-
-	<span class="k">const</span> size_t freeBytesBefore = GetFreeList(testHeap).GetFreeBytes();
-
-	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(16);
-	REQUIRE(pArray != <span class="k">nullptr</span>);
-	REQUIRE(testHeap.IsInHeap(pArray));
-	REQUIRE(constructedCount == 16);
-	<span class="k">for</span> (u32 elementIndex = 0; elementIndex &lt; 16; ++elementIndex)
-	{
-		REQUIRE(pArray[elementIndex].m_value == 7);
-	}
-
-	REQUIRE(GetFreeList(testHeap).GetFreeBytes() &lt; freeBytesBefore);
-
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 16));
-	REQUIRE(pArray == <span class="k">nullptr</span>);
-	REQUIRE(destructedCount == 16);
-
-	<span class="c">// The block goes back to the free list and merges again</span>
-	REQUIRE(GetFreeList(testHeap).GetFreeBytes() == freeBytesBefore);
-	REQUIRE(GetFreeList(testHeap).GetFreeBlockCount() == 1);
-}
-
-TEST_CASE(<span class="s">"CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Bad Counts"</span>, <span class="s">"[memory]"</span>)
-{
-	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
-	CpuHeapAllocator* pAllocator = testHeap.GetAllocator();
-	constructedCount	= 0;
-	destructedCount		= 0;
-
-	<span class="c">// Count 0, and a count that makes count * sizeof(T) overflow</span>
-	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(0) == <span class="k">nullptr</span>);
-	REQUIRE(pAllocator-&gt;NewArray&lt;ArrayElement&gt;(SIZE_MAX) == <span class="k">nullptr</span>);
-	REQUIRE(constructedCount == 0);
-
-	<span class="c">// A count of 0 does not free the array</span>
-	ArrayElement* pArray = pAllocator-&gt;NewArray&lt;ArrayElement&gt;(4);
-	REQUIRE(!pAllocator-&gt;DeleteArray(pArray, 0));
-	REQUIRE(pArray != <span class="k">nullptr</span>);
-	REQUIRE(destructedCount == 0);
-
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
-	REQUIRE(destructedCount == 4);
-
-	<span class="c">// A nullptr array is a no-op</span>
-	REQUIRE(pAllocator-&gt;DeleteArray(pArray, 4));
-}</code></pre></div>
+		<h2>Tests (chapter 12)</h2>
 		<div class="code"><header><span>tests/fiberTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
 
 namespace
@@ -4428,7 +3537,7 @@ TEST_CASE(<span class="s">"Job System Runs One Frame Job For Each Frame From A N
 	FrameJobData frameData{};
 	frameData.m_isEveryWaitSuccessful = <span class="k">true</span>;
 
-	<span class="c">// Same steps as SDL_AppIterate: wait for the last frame job, then start the next one</span>
+	<span class="c">// Wait for the last frame job, then start the next one</span>
 	<span class="k">constexpr</span> u32 frameCount = 200;
 	JobCounter* pFrameCounter = <span class="k">nullptr</span>;
 	<span class="k">for</span> (u32 frameIndex = 0; frameIndex &lt; frameCount; ++frameIndex)
@@ -4998,9 +4107,9 @@ TEST_CASE(<span class="s">"Job Mutex Blocks A Thread Outside The Job System"</sp
 }</code></pre></div>
 	</div>
 </section>
-<section id="g8">
+<section id="part6">
 	<div class="wrap">
-		<h2>Job mutex (chapter 15)</h2>
+		<h2>Job mutex (chapter 13)</h2>
 		<p>Phase 5. The files above already have the changes for the job mutex: <code>jobSystemIncludes.h</code>, <code>jobSystemTypes.h</code>, <code>jobSystem.h</code>, <code>jobSystem.cpp</code>, the tests and the CMake lists.</p>
 		<div class="code"><header><span>src/jobSystem/jobMutex.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
@@ -5087,8 +4196,8 @@ b8 JobMutex::IsLocked() <span class="k">const</span>
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter16FutureImprovements.html"><small>Previous · Chapter 16</small>Future improvements</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><span></span></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter14FutureImprovements.html"><small>Previous · Chapter 14</small>Future improvements</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><span></span></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

@@ -11,16 +11,16 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 15 of 16 · Later phases</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 15 of 16</div><h1>Job mutex</h1><p class="lead">A JobMutex protects a long section in jobs. If a different job holds it, the fiber waits on a wait list, and the worker runs other jobs. This is phase 5 of the roadmap. The code is planned and tested, but phases 1 to 4 come first.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell when to use a JobMutex and when to use an AdaptiveLock</li><li>follow LockJobMutex in a job, step by step</li><li>tell why UnlockJobMutex gives the mutex directly to the next fiber</li><li>tell how a thread outside the job system waits for a job mutex</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 13 of 14 · Later phases</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 13 of 14</div><h1>Job mutex</h1><p class="lead">A JobMutex protects a long section in jobs. If a different job holds it, the fiber waits on a wait list, and the worker runs other jobs. This is phase 5 of the roadmap. The code is planned and tested, but phases 1 to 4 come first.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell when to use a JobMutex and when to use an AdaptiveLock</li><li>follow LockJobMutex in a job, step by step</li><li>tell why UnlockJobMutex gives the mutex directly to the next fiber</li><li>tell how a thread outside the job system waits for a job mutex</li></ul></div></div></div>
 <main>
 <section id="why">
 	<div class="wrap">
 		<h2>Why a second lock</h2>
-		<p>Until now, the plan has one lock: the <code>AdaptiveLock</code> of chapter 4. It is good for short sections, such as a push to a queue. For a long section, it has two problems:</p>
+		<p>Until now, the plan has one lock: the <code>AdaptiveLock</code> of the <a href="../sync/index.html">sync module</a>. It is good for short sections, such as a push to a queue. For a long section, it has two problems:</p>
 		<ul>
 			<li>A job that waits for it spins, then blocks its worker thread in the OS. While the worker is blocked, its core runs no jobs.</li>
-			<li>A job must not call <code>WaitForCounter</code> while it holds it (chapter 13). If the fiber stops with the lock held, other workers wait for a fiber that cannot continue.</li>
+			<li>A job must not call <code>WaitForCounter</code> while it holds it (chapter 11). If the fiber stops with the lock held, other workers wait for a fiber that cannot continue.</li>
 		</ul>
 		<p>Some work must hold a lock for a long time. An example is a cache that a job fills, and the fill needs a child job. A <code>JobMutex</code> lets the jobs that wait for it stop as fibers, the same as a wait on a counter. The worker of each such job takes the next job. Naughty Dog uses the same idea in its job system (GDC 2015).</p>
 		<p class="note"><b>Example only.</b> This code is not part of the plan. Do not implement it. <code>ClipCache</code>, <code>IsClipInCache</code>, <code>AddClip</code> and <code>DecodeClipJob</code> only show the shape of the code.</p>
@@ -82,7 +82,7 @@
 				<tr><td><code>m_externalWaiterCount</code></td><td>Threads outside the job system that wait for the mutex.</td></tr>
 			</tbody>
 		</table></div>
-		<p>The wait list uses the <code>JobWaiter</code> entries of the job system (chapter 8). A fiber waits for one thing at a time: a counter or a job mutex. So one entry for each fiber is still enough. The mutex does not use <code>m_targetValue</code>.</p>
+		<p>The wait list uses the <code>JobWaiter</code> entries of the job system (chapter 6). A fiber waits for one thing at a time: a counter or a job mutex. So one entry for each fiber is still enough. The mutex does not use <code>m_targetValue</code>.</p>
 		<div class="code"><header><span>src/jobSystem/jobMutex.h</span><button type="button">Copy</button></header><pre><code><span class="p">#pragma once</span>
 
 <span class="c">// Mutex for long sections in jobs. If a different job holds it, the fiber waits, not the worker.</span>
@@ -180,7 +180,7 @@ b8 JobMutex::IsLocked() <span class="k">const</span>
 			<li><b>Switch.</b> Set the new switch action <code>UNLOCK_JOB_MUTEX</code> and switch to the next fiber. <code>m_lock</code> stays locked.</li>
 			<li><b>Continue.</b> Later, <code>UnlockJobMutex</code> gives the mutex to this fiber and puts it in the ready queue. A worker resumes it, and <code>LockJobMutex</code> returns. The job now holds the mutex.</li>
 		</ol>
-		<p>Steps 3 to 7 are the same as in <code>WaitForCounter</code> (chapter 11). Only the list and the condition are different.</p>
+		<p>Steps 3 to 7 are the same as in <code>WaitForCounter</code> (chapter 9). Only the list and the condition are different.</p>
 		<div class="code"><header><span>src/jobSystem/jobSystem.cpp: LockJobMutex</span><button type="button">Copy</button></header><pre><code><span class="c">// Locks the job mutex. Fast path: one compare-exchange if the mutex is unlocked.</span>
 <span class="c">// In a job: if a different job holds the mutex, the fiber goes to the end of the wait list. The worker continues on a different fiber.</span>
 <span class="c">// UnlockJobMutex() gives the mutex directly to the first fiber on the list. So, when the fiber resumes, it holds the mutex.</span>
@@ -472,7 +472,7 @@ b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
 				<tr><td>If a job locks two job mutexes, lock them in the same order in all jobs.</td><td>Job A holds X and waits for Y, and job B holds Y and waits for X. Then both wait forever. Nothing finds this deadlock.</td></tr>
 				<tr><td>Call <code>UnlockJobMutex</code> only from the job or the thread that holds the mutex.</td><td>The mutex has no owner, so it cannot find a wrong unlock. It finds only an unlock of a mutex that is not locked.</td></tr>
 				<tr><td>Do not call <code>LockJobMutex</code> while you hold an <code>AdaptiveLock</code>.</td><td>The fiber can stop with the adaptive lock held, as for a counter wait.</td></tr>
-				<tr><td>Count the fibers that wait for job mutexes in the fiber limit of chapter 13.</td><td>Each fiber on a wait list holds one pool fiber.</td></tr>
+				<tr><td>Count the fibers that wait for job mutexes in the fiber limit of chapter 11.</td><td>Each fiber on a wait list holds one pool fiber.</td></tr>
 				<tr><td>Destroy a job mutex only when it is unlocked and nothing waits for it.</td><td>The fibers on its wait list are lost. <code>Release</code> logs an error.</td></tr>
 			</tbody>
 		</table></div>
@@ -483,7 +483,7 @@ b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
 <section id="check">
 	<div class="wrap">
 		<h2>Tests</h2>
-		<p>The tests use the Linux test build of chapter 14. The results are in chapter 14.</p>
+		<p>The tests use the Linux test build of chapter 12. The results are in chapter 12.</p>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Job Mutex Locks And Unlocks On The Main Thread: try-lock, lock, unlock, and a second unlock that fails</li>
@@ -513,8 +513,8 @@ b8 JobSystem::LockJobMutexOnThread(JobMutex* pMutex)
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter14TestsAndRoadmap.html"><small>Previous · Chapter 14</small>Tests and roadmap</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter16FutureImprovements.html"><small>Next · Chapter 16</small>Future improvements</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter12TestsAndRoadmap.html"><small>Previous · Chapter 12</small>Tests and roadmap</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter14FutureImprovements.html"><small>Next · Chapter 14</small>Future improvements</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

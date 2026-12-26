@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 10 of 16 · The job system</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 10 of 16</div><h1>The worker loop</h1><p class="lead">This chapter answers one question: how does a job get from RunJobs to a core? It shows RunJobs, the worker loop that each pool fiber runs, and the switch rule that keeps two workers off one fiber stack.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow a job from RunJobs to its entry point</li><li>read the order of the worker loop</li><li>tell why the next fiber does the last step of the old fiber</li><li>tell why the code reads the worker index again after each switch</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 8 of 14 · The job system</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 8 of 14</div><h1>The worker loop</h1><p class="lead">This chapter answers one question: how does a job get from RunJobs to a core? It shows RunJobs, the worker loop that each pool fiber runs, and the switch rule that keeps two workers off one fiber stack.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>follow a job from RunJobs to its entry point</li><li>read the order of the worker loop</li><li>tell why the next fiber does the last step of the old fiber</li><li>tell why the code reads the worker index again after each switch</li></ul></div></div></div>
 <main>
 <section id="run">
 	<div class="wrap">
@@ -227,7 +227,7 @@ b8 JobSystem::TryResumeReadyFiber()
 			<tbody>
 				<tr><td><code>UNLOCK_COUNTER</code></td><td><code>WaitForCounter</code>. The old fiber is on the wait list, and the counter stays locked.</td><td>Unlocks the counter. Only now can <code>FinishJob</code> see the old fiber and move it to the ready queue.</td></tr>
 				<tr><td><code>FREE_FIBER</code></td><td><code>TryResumeReadyFiber</code>. The worker leaves its current fiber for a ready fiber.</td><td>Pushes the old fiber to the free fiber queue.</td></tr>
-				<tr><td><code>UNLOCK_JOB_MUTEX</code></td><td><code>LockJobMutex</code> (chapter 15). The old fiber is on the wait list of a job mutex.</td><td>Unlocks the wait list lock of that mutex.</td></tr>
+				<tr><td><code>UNLOCK_JOB_MUTEX</code></td><td><code>LockJobMutex</code> (chapter 13). The old fiber is on the wait list of a job mutex.</td><td>Unlocks the wait list lock of that mutex.</td></tr>
 			</tbody>
 		</table></div>
 		<p>Two places do the switch action. A new fiber does it at the start of <code>RunWorkerLoop</code>. A fiber that continues after a switch does it at the end of <code>SwitchToPoolFiber</code>.</p>
@@ -336,8 +336,8 @@ b8 JobSystem::TryResumeReadyFiber()
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter09StartAndStop.html"><small>Previous · Chapter 9</small>Start and stop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter11Waiting.html"><small>Next · Chapter 11</small>Waits on a counter</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter07StartAndStop.html"><small>Previous · Chapter 7</small>Start and stop</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter09Waiting.html"><small>Next · Chapter 9</small>Waits on a counter</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>

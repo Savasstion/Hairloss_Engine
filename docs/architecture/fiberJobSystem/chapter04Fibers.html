@@ -11,8 +11,8 @@
 <link rel="stylesheet" href="planStyle.css">
 </head>
 <body>
-<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 6 of 16 · Base parts</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 6 of 16</div><h1>Fibers</h1><p class="lead">A fiber is the part that lets a job wait with no blocked thread. This chapter explains what a fiber holds, what a switch does and how the win64 impl creates fibers. It also explains why thread-local storage needs care.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a fiber holds and what a switch saves</li><li>tell why a worker thread must convert itself to a fiber first</li><li>read the Fiber abstraction and its win64 impl</li><li>tell why all TLS access is in one cpp file</li></ul></div></div></div>
+<header class="top"><a href="index.html">Fiber job system plan</a><span>Chapter 4 of 14 · Base parts</span></header>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 4 of 14</div><h1>Fibers</h1><p class="lead">A fiber is the part that lets a job wait with no blocked thread. This chapter explains what a fiber holds, what a switch does and how the win64 impl creates fibers. It also explains why thread-local storage needs care.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>tell what a fiber holds and what a switch saves</li><li>tell why a worker thread must convert itself to a fiber first</li><li>read the Fiber abstraction and its win64 impl</li><li>tell why all TLS access is in one cpp file</li></ul></div></div></div>
 <main>
 <section id="what">
 	<div class="wrap">
@@ -25,7 +25,7 @@
 				<rect class="box" x="20" y="40" width="250" height="170" rx="8"/>
 				<rect x="34" y="54" width="222" height="28" rx="4" class="sea2"/><text class="m" x="44" y="73">RunWorkerLoop</text>
 				<rect x="34" y="88" width="222" height="28" rx="4" class="sea2"/><text class="m" x="44" y="107">TryRunNextJob</text>
-				<rect x="34" y="122" width="222" height="28" rx="4" class="sea2"/><text class="m" x="44" y="141">AnimateAllObjects</text>
+				<rect x="34" y="122" width="222" height="28" rx="4" class="sea2"/><text class="m" x="44" y="141">FrameJob</text>
 				<rect x="34" y="156" width="222" height="28" rx="4" style="fill:var(--route)"/><text class="m" x="44" y="175" style="fill:#fff">WaitForCounter</text>
 				<text class="s" x="20" y="232">saved registers: the switch point in WaitForCounter</text>
 				<text class="h" x="490" y="26">Fiber B: stack</text>
@@ -48,7 +48,7 @@
 	<div class="wrap">
 		<h2>The thread fiber</h2>
 		<p>On win64, a thread can switch to a fiber only if the thread is a fiber itself. So each worker thread first converts itself with <code>ConvertCurrentThread</code>. This fiber is the <b>thread fiber</b> of the worker. It uses the stack of the OS thread.</p>
-		<p>The thread fiber runs only two times: at start, when it switches to the first pool fiber, and at stop, when the last pool fiber switches back to it. Then the thread converts back with <code>RevertCurrentThread</code> and ends. Chapter 9 shows these steps in <code>WorkerThreadMain</code>.</p>
+		<p>The thread fiber runs only two times: at start, when it switches to the first pool fiber, and at stop, when the last pool fiber switches back to it. Then the thread converts back with <code>RevertCurrentThread</code> and ends. Chapter 7 shows these steps in <code>WorkerThreadMain</code>.</p>
 	</div>
 </section>
 
@@ -470,12 +470,12 @@ u32 GetCurrentWorkerIndex()
 {
 	currentWorkerIndex = workerIndex;
 }</code></pre></div>
-		<p>Code in the job system never keeps a <code>WorkerState&amp;</code> across a switch. After each switch, it calls <code>GetCurrentWorkerIndex()</code> again. Chapter 10 shows this.</p>
+		<p>Code in the job system never keeps a <code>WorkerState&amp;</code> across a switch. After each switch, it calls <code>GetCurrentWorkerIndex()</code> again. Chapter 8 shows this.</p>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Fiber Switches To A Fiber And Back: switch, convert and revert</li>
 				<li>Fiber Fails Safely</li>
-				<li>Job System Keeps The Worker Index Correct After Waits (chapter 14)</li>
+				<li>Job System Keeps The Worker Index Correct After Waits (chapter 12)</li>
 			</ul>
 		</div>
 		<div class="code"><header><span>tests/fiberTest.cpp</span><button type="button">Copy</button></header><pre><code><span class="p">#include "testIncludes.h"</span>
@@ -571,8 +571,8 @@ TEST_CASE(<span class="s">"Fiber Fails Safely"</span>, <span class="s">"[fiber]"
 	</div>
 </section>
 </main>
-<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter05MpmcQueue.html"><small>Previous · Chapter 5</small>The queue</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter07ThreadsAndCores.html"><small>Next · Chapter 7</small>Worker threads and cores</a></nav>
-<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 14 shows.</footer>
+<nav class="pager" aria-label="Chapters"><a class="pv" href="chapter03ModuleLayout.html"><small>Previous · Chapter 3</small>Module layout</a><a class="mid" href="index.html"><small>All chapters</small>Contents</a><a class="nx" href="chapter05ThreadsAndCores.html"><small>Next · Chapter 5</small>Worker threads and cores</a></nav>
+<footer>Hairloss Engine · fiber job system plan · written in ASD-STE100 Simplified Technical English. No engine file is changed yet. The code on these pages was compiled and tested as chapter 12 shows.</footer>
 <script src="planScript.js"></script>
 </body>
 </html>
