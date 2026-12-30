@@ -25,6 +25,23 @@
 	</div>
 </section>
 
+<section id="subheaps">
+	<div class="wrap">
+		<h2>Delete subheaps before their parent</h2>
+		<p>The memory of a <a href="chapter01CpuHeap.html#subheaps">subheap</a> is in its parent. Release the contents from the inside to the outside:</p>
+		<ol class="seq">
+			<li>Use <code>DeleteObject</code> on the objects in the subheap. <code>DeleteSubheap</code> does not run their destructors.</li>
+			<li>Call <code>DeleteSubheap</code> on the parent.</li>
+			<li>Call <code>Release()</code> or <code>Reset()</code> on the parent.</li>
+		</ol>
+		<ul>
+			<li>Each heap counts its live subheaps. If the count is not 0, <code>Release()</code> and <code>Reset()</code> log an error, change nothing and return <code>false</code>.</li>
+			<li>The destructor of <code>CpuHeap</code> calls <code>Release()</code>. If the heap has live subheaps, its memory leaks, because the destructor cannot stop.</li>
+			<li>After <code>DeleteSubheap</code>, all pointers into the subheap and to its allocator are dangling pointers.</li>
+		</ul>
+	</div>
+</section>
+
 <section id="dangling">
 	<div class="wrap">
 		<h2>Dangling pointers</h2>
@@ -47,7 +64,7 @@
 			<tbody>
 				<tr><td>Only memory from the same heap</td><td><span class="ok">Yes</span></td><td>All of it goes at the same time.</td></tr>
 				<tr><td>An <code>SDL_Window</code> or a different framework object</td><td><span class="no">No</span></td><td>Use <code>DeleteObject</code> first. If not, the resource leaks.</td></tr>
-				<tr><td>Memory from a different heap</td><td><span class="no">No</span></td><td>Use <code>DeleteObject</code> first. If not, the memory leaks.</td></tr>
+				<tr><td>Memory from a different heap, also from a subheap or a parent</td><td><span class="no">No</span></td><td>Use <code>DeleteObject</code> first. If not, the memory leaks.</td></tr>
 			</tbody>
 		</table></div>
 		<p>After this, do not use the invalid objects or their pointers.</p>
@@ -57,6 +74,7 @@
 				<li><code>Reset()</code> and <code>Release()</code> do not run destructors.</li>
 				<li>An object that owns something outside its heap always needs <code>DeleteObject</code>.</li>
 				<li>A copy of an allocator pointer does not keep the allocator alive.</li>
+				<li>Subheaps go before their parent. If not, the parent refuses the release.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>

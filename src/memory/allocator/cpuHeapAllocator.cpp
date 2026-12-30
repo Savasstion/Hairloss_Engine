@@ -96,3 +96,23 @@ b8 CpuHeapAllocator::CheckArrayCount(const char* pCallerName, const size_t count
 
 	return true;
 }
+
+// Checks that the heap has no live subheaps. A reset gives their memory to other objects, so each subclass Reset calls it first.
+// The allocator must be initialized.
+b8 CpuHeapAllocator::CheckNoSubheaps(const char* pCallerName) const
+{
+	const u32 subheapCount = m_pCpuHeap->GetSubheapCount();
+	if (subheapCount != 0)
+	{
+		LogError(
+			"{}: Heap \"{}\" has {} live subheaps, delete them first",
+			pCallerName,
+			m_pCpuHeap->GetName(),
+			subheapCount
+		);
+
+		return false;
+	}
+
+	return true;
+}

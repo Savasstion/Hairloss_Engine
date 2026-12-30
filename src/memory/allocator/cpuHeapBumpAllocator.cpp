@@ -37,9 +37,10 @@ b8 CpuHeapBumpAllocator::Release()
 
 // Moves back to the start of the heap
 // After this, all allocations are invalid and their destructors do not run. Use it for per-frame data.
+// Fails and changes nothing if the heap has live subheaps.
 b8 CpuHeapBumpAllocator::Reset()
 {
-	if (!CheckInitialized(__FUNCTION__))
+	if (!CheckInitialized(__FUNCTION__) || !CheckNoSubheaps(__FUNCTION__))
 	{
 		return false;
 	}

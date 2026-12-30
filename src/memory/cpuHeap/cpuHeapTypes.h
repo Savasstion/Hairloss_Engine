@@ -1,7 +1,8 @@
 #pragma once
 
 // CpuHeap creation parameters
-// m_alignmentInBytes: 0 = platform default
+// AllocateHeap() and CreateSubheap() use it.
+// m_alignmentInBytes: 0 = platform default, or defaultSubheapAlignmentInBytes for a subheap
 // m_allocatorType: MONOTONIC when zeroed
 // m_pName: the heap copies it. nullptr = pDefaultCpuHeapName
 struct CpuHeapCreationDesc

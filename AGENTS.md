@@ -432,6 +432,7 @@ These rules apply to all modules:
 - Give `DeleteObject` and `DeleteArray` the exact type of the created object. Polymorphic classes that they delete must be `final`.
 - Use `DeleteObject` or `DeleteArray` on engine objects before `CpuHeap::Release()` or `Reset()`. These functions do not run destructors.
   You can skip this only if all that the objects own is in that heap.
+- To divide a heap, call `CreateSubheap()` on it. Call `DeleteSubheap()` on each subheap before `Release()` or `Reset()` of its parent.
 - Many threads can allocate from one heap and free to it at the same time. Call `Reset()` and `Release()` only when no
   other thread uses the heap.
 - Nothing removes dangling pointers. Before you use a stored pointer, make sure that its heap and its allocator are still alive.

@@ -36,9 +36,10 @@ b8 CpuHeapFreeListAllocator::Release()
 
 // Makes the full heap one free block again
 // After this, all allocations are invalid and their destructors do not run.
+// Fails and changes nothing if the heap has live subheaps.
 b8 CpuHeapFreeListAllocator::Reset()
 {
-	if (!CheckInitialized(__FUNCTION__))
+	if (!CheckInitialized(__FUNCTION__) || !CheckNoSubheaps(__FUNCTION__))
 	{
 		return false;
 	}

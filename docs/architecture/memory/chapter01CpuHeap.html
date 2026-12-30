@@ -12,7 +12,7 @@
 </head>
 <body>
 <header class="top"><a href="index.html">memory module</a><span>Chapter 1 of 4</span></header>
-<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 4</div><h1>The CPU heap</h1><p class="lead">A <code>CpuHeap</code> is one block of memory and the allocator that supplies it. This chapter shows how to create, use and release a heap.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>create a heap with a desc</li><li>get its allocator and create an object</li><li>tell when <code>AllocateHeap</code> fails</li><li>add a platform impl</li></ul></div></div></div>
+<div class="band sea chead"><div class="wrap"><div><div class="status">Chapter 1 of 4</div><h1>The CPU heap</h1><p class="lead">A <code>CpuHeap</code> is one block of memory and the allocator that supplies it. This chapter shows how to create, use and release a heap.</p></div><div class="learn"><b>After this chapter, you can:</b><ul><li>create a heap with a desc</li><li>get its allocator and create an object</li><li>divide a heap into subheaps</li><li>tell when <code>AllocateHeap</code> fails</li><li>add a platform impl</li></ul></div></div></div>
 <main>
 <section id="create">
 	<div class="wrap">
@@ -42,7 +42,7 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 			<thead><tr><th>Field</th><th>Meaning</th></tr></thead>
 			<tbody>
 				<tr><td><code>m_capacityInBytes</code></td><td>Size of the heap. It must be larger than 0.</td></tr>
-				<tr><td><code>m_alignmentInBytes</code></td><td>Base alignment. 0 = platform default</td></tr>
+				<tr><td><code>m_alignmentInBytes</code></td><td>Base alignment. 0 = platform default for a root heap, 64 bytes for a <a href="#subheaps">subheap</a></td></tr>
 				<tr><td><code>m_allocatorType</code></td><td>Allocator to create. Zero = <code>MONOTONIC</code></td></tr>
 				<tr><td><code>m_pName</code></td><td>Name in the logs. <code>nullptr</code> = "Unnamed heap"</td></tr>
 			</tbody>
@@ -61,6 +61,55 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 	</div>
 </section>
 
+<section id="subheaps">
+	<div class="wrap">
+		<h2>Subheaps</h2>
+		<p>A subheap is a <code>CpuHeap</code> that manages a part of the memory of a parent heap. The app can allocate one large root heap and divide it into smaller heaps. There is no separate class: a subheap has its own allocator and its own name, and you use it in the same way as a root heap.</p>
+		<div class="code"><header><span>Example: a subheap for one system</span><button type="button">Copy</button></header><pre><code>CpuHeapCreationDesc subheapDesc
+{
+	MB(1),
+	0,
+	AllocatorType::MONOTONIC,
+	<span class="s">"Level subheap"</span>
+};
+
+CpuHeap* pLevelHeap = heap.CreateSubheap(subheapDesc);
+<span class="k">if</span> (!pLevelHeap)
+	<span class="k">return</span> <span class="k">false</span>;
+
+u32* pIndices = pLevelHeap-&gt;GetAllocator()-&gt;NewArray&lt;u32&gt;(256);
+
+heap.DeleteSubheap(pLevelHeap);	<span class="c">// pLevelHeap is nullptr after this</span></code></pre></div>
+		<ul>
+			<li>Call <code>CreateSubheap</code> on the parent. Use <code>AllocateHeap</code> only for a root heap, which gets its memory from the OS.</li>
+			<li>The <code>CpuHeap</code> object and the memory of the subheap are both in the parent. Because of this and the <a href="chapter03MemoryResources.html#freelist">headers</a>, a subheap cannot use the full capacity of its parent.</li>
+			<li>An alignment of 0 selects 64 bytes, one cache line. You can also use a different power of two.</li>
+			<li><code>GetParentHeap()</code> returns the parent, or <code>nullptr</code> for a root heap. <code>GetSubheapCount()</code> returns the number of live subheaps.</li>
+			<li>A subheap can also be a parent. Each heap counts only its own subheaps.</li>
+			<li>Many threads can create and delete subheaps of one heap at the same time. The lock of the parent allocator protects its memory.</li>
+		</ul>
+		<h3>Delete a subheap</h3>
+		<p>Call <code>DeleteSubheap</code> on the parent. It releases the subheap, frees the <code>CpuHeap</code> object and sets the pointer to <code>nullptr</code>. Do not call <code>Release()</code> on a subheap, because the <code>CpuHeap</code> object then stays in the parent.</p>
+		<ul>
+			<li>A <code>FREE_LIST</code> parent can use the memory again immediately. A <code>MONOTONIC</code> parent gets it back only at <code>Reset()</code>.</li>
+			<li>A parent with live subheaps refuses <code>Release()</code> and <code>Reset()</code>. For the correct order, see <a href="chapter04Lifetimes.html#subheaps">chapter 4</a>.</li>
+		</ul>
+		<div class="tests"><b>Tests</b>
+			<ul>
+				<li>CpuHeap CreateSubheap Uses Memory Of The Parent: all pairs of allocator types</li>
+				<li>CpuHeap CreateSubheap Obeys The Alignment: an alignment larger than the default</li>
+				<li>CpuHeap Subheaps Do Not Overlap: a full write and a reset of one subheap do not change the other</li>
+				<li>CpuHeap DeleteSubheap Gives The Memory Back: the blocks of the parent merge again</li>
+				<li>CpuHeap Refuses Release And Reset With Live Subheaps: the two heaps continue to work</li>
+				<li>CpuHeap CreateSubheap Rejects Invalid Input: each failure gives its memory back</li>
+				<li>CpuHeap DeleteSubheap Accepts Only Its Own Subheaps: it refuses <code>nullptr</code>, a subheap of a different parent, a root heap and a second delete</li>
+				<li>CpuHeap Subheaps Can Have Subheaps: the inner subheap goes first</li>
+				<li>CpuHeap Creates And Deletes Subheaps On Many Threads: no block has two owners</li>
+			</ul>
+		</div>
+	</div>
+</section>
+
 <section id="states">
 	<div class="wrap">
 		<h2>States and failures</h2>
@@ -71,9 +120,15 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 				<tr><td><code>AllocateHeap</code> on an allocated heap</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
 				<tr><td><code>m_allocatorType</code> is <code>UNDEFINED</code></td><td><code>AllocateHeap</code> fails and gives the memory back. You can call it again.</td></tr>
 				<tr><td>After <code>Release()</code></td><td><code>GetAllocator()</code> returns <code>nullptr</code>. You cannot allocate the same <code>CpuHeap</code> object again.</td></tr>
+				<tr><td><code>CreateSubheap</code> with a capacity of 0, a capacity larger than the parent, or an alignment that is not a power of two</td><td>It logs and returns <code>nullptr</code>.</td></tr>
+				<tr><td><code>CreateSubheap</code> on a heap that is not allocated, or with an allocator that it cannot create</td><td>It logs and returns <code>nullptr</code>. The parent keeps no memory for the subheap.</td></tr>
+				<tr><td><code>CreateSubheap</code> when the parent does not have sufficient free memory</td><td>It logs and aborts, as for <a href="chapter03MemoryResources.html#nogrowth">all allocations</a>.</td></tr>
+				<tr><td><code>Release()</code> or <code>Reset()</code> with live subheaps</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
+				<tr><td><code>DeleteSubheap</code> with <code>nullptr</code></td><td>It logs and returns <code>false</code>, because a <code>nullptr</code> here is an error of the caller. <code>DeleteObject</code> is different: it accepts <code>nullptr</code>.</td></tr>
+				<tr><td><code>DeleteSubheap</code> on a heap with a different parent, or with live subheaps</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
 			</tbody>
 		</table></div>
-		<p><code>CpuHeap</code> allocates its <code>CpuHeapImpl</code> and its allocator with <code>new</code>, because the heap cannot allocate itself. This is an exception to the rule for engine objects.</p>
+		<p><code>CpuHeap</code> allocates its <code>CpuHeapImpl</code> and its allocator with <code>new</code>, because the heap cannot allocate itself. This is an exception to the rule for engine objects. It also applies to subheaps. A subheap has a <code>CpuHeapImpl</code>, but does not use it.</p>
 	</div>
 </section>
 
@@ -94,6 +149,7 @@ std::pmr::vector&lt;u32&gt; values(pAllocator-&gt;GetMemoryResource());</code></
 				<li>One heap has one allocator, and only the heap creates it.</li>
 				<li>Always check the result of <code>AllocateHeap</code>.</li>
 				<li>A released heap stays released.</li>
+				<li>A subheap is a normal <code>CpuHeap</code>. Its parent creates it and deletes it.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>

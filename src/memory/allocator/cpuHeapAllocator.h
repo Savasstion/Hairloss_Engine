@@ -6,6 +6,7 @@
 // Initialize(): only CpuHeap calls it, through the friend declaration
 // CheckInitialized(): logs if the allocator is not initialized
 // CheckArrayCount(): logs if an array count is 0 or too large
+// CheckNoSubheaps(): logs if the heap has live subheaps. Each Reset() calls it.
 // Example use: Window* pWindow = pAllocator->NewObject<Window>(pAllocator);
 class CpuHeapAllocator
 {
@@ -27,7 +28,7 @@ public:
 	virtual std::pmr::memory_resource* GetMemoryResource() = 0;
 	std::pmr::polymorphic_allocator<std::byte> GetPolymorphicAllocator();
 
-	// Frees all allocations at the same time
+	// Frees all allocations at the same time. Fails if the heap has live subheaps.
 	virtual b8 Reset() = 0;
 
 	// Allocates and constructs a T. Returns nullptr if the allocator is not initialized.
@@ -129,4 +130,5 @@ protected:
 	b8 BeginInitialize(CpuHeap* pCpuHeap);
 	b8 CheckInitialized(const char* pCallerName) const;
 	b8 CheckArrayCount(const char* pCallerName, const size_t count, const size_t maxCount) const;
+	b8 CheckNoSubheaps(const char* pCallerName) const;
 };

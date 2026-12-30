@@ -49,7 +49,7 @@
 				<path class="rt" d="M940 194H952V418H944" marker-end="url(#ahr)"/>
 				<text class="s" x="760" y="360" text-anchor="end">the heap is full</text>
 			</svg>
-			<figcaption>The allocator supplies the memory of the heap through <code>std::pmr</code>, with a lock around its resource. The magenta route occurs only if the heap is full.</figcaption>
+			<figcaption>The allocator supplies the memory of the heap through <code>std::pmr</code>, with a lock around its resource. A <a href="chapter01CpuHeap.html#subheaps">subheap</a> has the same parts, but its memory comes from its parent heap. The magenta route occurs only if the heap is full.</figcaption>
 		</figure>
 	</div>
 </header>
@@ -60,7 +60,7 @@
 		<h2>Chapters</h2>
 		<p>Before you use the module, read chapters 1, 2 and 4. Before you change the free list, read chapter 3.</p>
 		<div class="toc">
-			<a href="chapter01CpuHeap.html"><b class="n">1</b><span>The CPU heap</span><small>Create a heap, get its allocator and release it. What the win64 impl does.</small></a>
+			<a href="chapter01CpuHeap.html"><b class="n">1</b><span>The CPU heap</span><small>Create a heap, get its allocator and release it. Divide it into subheaps. What the win64 impl does.</small></a>
 			<a href="chapter02Allocators.html"><b class="n">2</b><span>Allocators</span><small>MONOTONIC or FREE_LIST, threads, NewObject and DeleteObject, NewArray and DeleteArray, and how to add an allocator.</small></a>
 			<a href="chapter03MemoryResources.html"><b class="n">3</b><span>Memory resources</span><small>The best-fit free list, its block layout, the lock and the resource that never grows.</small></a>
 			<a href="chapter04Lifetimes.html"><b class="n">4</b><span>Lifetimes and teardown</span><small>When to call DeleteObject, when Reset is safe and what makes a dangling pointer.</small></a>

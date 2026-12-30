@@ -122,6 +122,7 @@ pAllocator-&gt;DeleteArray(pIndices, 256);			<span class="c">// the same count</
 			<li>Add a <code>final</code> subclass of <code>CpuHeapAllocator</code> in <code>allocator/</code>. Use <code>GetNoGrowthMemoryResource()</code> as the upstream.</li>
 			<li>Put a <code>LockedMemoryResource</code> around its resource, and return it from <code>GetMemoryResource()</code>.</li>
 			<li>In its <code>Initialize</code>, call <code>BeginInitialize</code> first and set <code>m_isInitialized</code> last.</li>
+			<li>In its <code>Reset</code>, call <code>CheckInitialized</code> and <code>CheckNoSubheaps</code> first.</li>
 			<li>Include its header in <code>allocatorIncludes.h</code>.</li>
 			<li>Add a <code>case</code> to <code>CpuHeap::CreateAllocator</code>.</li>
 			<li>Register the files in <code>src/CMakeLists.txt</code> and <code>tests/CMakeLists.txt</code>, and add a test file.</li>

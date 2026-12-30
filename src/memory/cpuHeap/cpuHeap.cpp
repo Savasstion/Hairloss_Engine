@@ -1,7 +1,7 @@
 #include "cpuHeapIncludes.h"
 
 // Creates the platform impl with CRT new, because the heap cannot allocate itself.
-// It allocates no memory. To allocate memory, call AllocateHeap().
+// It allocates no memory. To allocate memory, call AllocateHeap(). To make a subheap, call CreateSubheap() on the parent.
 CpuHeap::CpuHeap()
 {
 	Clear();
@@ -18,22 +18,40 @@ b8 CpuHeap::Clear()
 {
 	m_pCpuHeapImpl	= nullptr;
 	m_pAllocator	= nullptr;
+	m_pParentHeap	= nullptr;
+	m_pBase			= nullptr;
+	m_capacity		= 0;
+	m_alignment		= 0;
+	m_subheapCount.store(0, std::memory_order_relaxed);
 	m_name[0]		= '\0';
 
 	return true;
 }
 
 // Deletes the allocator, frees the memory, then deletes the impl
+// Fails and changes nothing if the heap has live subheaps. If the destructor calls it then, the memory leaks.
 // The destructors of objects in the heap do not run. Before you call it, use DeleteObject on objects that own resources outside the heap.
 // After this, you cannot allocate the heap again. Pointers into the heap and to its allocator become dangling pointers.
 b8 CpuHeap::Release()
 {
-	b8 isReleased = true;
+	const u32 subheapCount = GetSubheapCount();
+	if (subheapCount != 0)
+	{
+		LogError(
+			"{}: Heap \"{}\" has {} live subheaps, delete them first",
+			__FUNCTION__,
+			GetName(),
+			subheapCount
+		);
 
-	// Allocator first, so that it releases its buffer before the impl frees the memory
+		return false;
+	}
+
+	// Allocator first, so that it releases its buffer before the heap frees the memory
 	if (m_pAllocator)
 	{
 		delete m_pAllocator;
+		m_pAllocator = nullptr;
 
 		DebugLog(
 			"{}: Heap \"{}\" deleted its allocator",
@@ -42,41 +60,49 @@ b8 CpuHeap::Release()
 		);
 	}
 
-	if (m_pCpuHeapImpl)
+	const b8 isAllocated		= IsAllocated();
+	const u64 capacityInBytes	= GetCapacity();
+	const CpuHeap* pParentHeap	= m_pParentHeap;
+
+	const b8 isReleased = ReleaseMemory();
+	if (!isReleased)
 	{
-		const b8 isAllocated		= IsAllocated();
-		const u64 capacityInBytes	= GetCapacity();
-
-		isReleased = m_pCpuHeapImpl->Release();
-		if (isAllocated && isReleased)
-		{
-			DebugLog(
-				"{}: Heap \"{}\" released {} bytes",
-				__FUNCTION__,
-				GetName(),
-				capacityInBytes
-			);
-		}
-		else if (!isReleased)
-		{
-			DebugLogError(
-				"{}: Heap \"{}\" did not release its memory",
-				__FUNCTION__,
-				GetName()
-			);
-		}
-
-		delete m_pCpuHeapImpl;
+		DebugLogError(
+			"{}: Heap \"{}\" did not release its memory",
+			__FUNCTION__,
+			GetName()
+		);
 	}
+	else if (isAllocated && pParentHeap)
+	{
+		DebugLog(
+			"{}: Heap \"{}\" released {} bytes to heap \"{}\"",
+			__FUNCTION__,
+			GetName(),
+			capacityInBytes,
+			pParentHeap->GetName()
+		);
+	}
+	else if (isAllocated)
+	{
+		DebugLog(
+			"{}: Heap \"{}\" released {} bytes",
+			__FUNCTION__,
+			GetName(),
+			capacityInBytes
+		);
+	}
+
+	delete m_pCpuHeapImpl;
 
 	Clear();
 
 	return isReleased;
 }
 
-// Allocates the memory, then creates the allocator that desc.m_allocatorType selects.
+// Makes a root heap: allocates the memory from the OS, then creates the allocator that desc.m_allocatorType selects.
 // If it cannot create the allocator, it gives the memory back. Then you can call it again.
-// Fails if the heap is already allocated or after Release().
+// Fails if the heap is already allocated or after Release(). For a subheap, use CreateSubheap().
 b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 {
 	if (!m_pCpuHeapImpl)
@@ -89,11 +115,18 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 		return false;
 	}
 
-	// A heap that is already allocated keeps its name
-	if (!IsAllocated())
+	if (IsAllocated())
 	{
-		SetName(desc.m_pName);
+		DebugLogError(
+			"{}: Heap \"{}\" is already allocated",
+			__FUNCTION__,
+			GetName()
+		);
+
+		return false;
 	}
+
+	SetName(desc.m_pName);
 
 	if (!m_pCpuHeapImpl->AllocateHeap(desc))
 	{
@@ -107,6 +140,9 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 		return false;
 	}
 
+	m_pBase		= m_pCpuHeapImpl->GetBasePointer();
+	m_capacity	= m_pCpuHeapImpl->GetCapacity();
+
 	DebugLog(
 		"{}: Heap \"{}\" allocated {} bytes",
 		__FUNCTION__,
@@ -116,7 +152,7 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 
 	if (!CreateAllocator(desc.m_allocatorType))
 	{
-		m_pCpuHeapImpl->Release();
+		ReleaseMemory();
 
 		DebugLogError(
 			"{}: Heap \"{}\": allocator creation failed, heap memory released",
@@ -130,19 +166,140 @@ b8 CpuHeap::AllocateHeap(const CpuHeapCreationDesc& desc)
 	return true;
 }
 
+// Makes a heap that manages a part of the memory of this heap. The CpuHeap object is also in this heap.
+// An alignment of 0 selects defaultSubheapAlignmentInBytes. Other values must be a power of two.
+// Returns nullptr if this heap is not allocated, the desc is not valid or the allocator creation fails.
+// If this heap does not have sufficient free memory, it logs and aborts, as for all allocations.
+// To free the subheap, call DeleteSubheap() on this heap.
+CpuHeap* CpuHeap::CreateSubheap(const CpuHeapCreationDesc& desc)
+{
+	if (!m_pAllocator)
+	{
+		DebugLogError(
+			"{}: Parent heap is not allocated",
+			__FUNCTION__
+		);
+
+		return nullptr;
+	}
+
+	if (desc.m_capacityInBytes == 0 || desc.m_capacityInBytes > GetCapacity())
+	{
+		DebugLogError(
+			"{}: Capacity {} is not valid. Heap \"{}\" has {} bytes",
+			__FUNCTION__,
+			desc.m_capacityInBytes,
+			GetName(),
+			GetCapacity()
+		);
+
+		return nullptr;
+	}
+
+	const u64 alignmentInBytes = desc.m_alignmentInBytes == 0 ? defaultSubheapAlignmentInBytes : desc.m_alignmentInBytes;
+	if (!IsPowerOfTwo(alignmentInBytes))
+	{
+		DebugLogError(
+			"{}: Alignment {} must be a power of two",
+			__FUNCTION__,
+			alignmentInBytes
+		);
+
+		return nullptr;
+	}
+
+	CpuHeap* pSubheap = m_pAllocator->NewObject<CpuHeap>();
+	if (!pSubheap)
+	{
+		return nullptr;
+	}
+
+	// Subheap memory
+	void* pSubheapMemory = m_pAllocator->GetMemoryResource()->allocate(
+		static_cast<size_t>(desc.m_capacityInBytes),
+		static_cast<size_t>(alignmentInBytes)
+	);
+
+	pSubheap->m_pParentHeap	= this;
+	pSubheap->m_pBase		= static_cast<std::byte*>(pSubheapMemory);
+	pSubheap->m_capacity	= desc.m_capacityInBytes;
+	pSubheap->m_alignment	= alignmentInBytes;
+	pSubheap->SetName(desc.m_pName);
+	m_subheapCount.fetch_add(1, std::memory_order_relaxed);
+
+	DebugLog(
+		"{}: Heap \"{}\" allocated {} bytes from heap \"{}\"",
+		__FUNCTION__,
+		pSubheap->GetName(),
+		pSubheap->GetCapacity(),
+		GetName()
+	);
+
+	if (!pSubheap->CreateAllocator(desc.m_allocatorType))
+	{
+		DebugLogError(
+			"{}: Heap \"{}\": allocator creation failed",
+			__FUNCTION__,
+			pSubheap->GetName()
+		);
+
+		DeleteSubheap(pSubheap);
+
+		return nullptr;
+	}
+
+	return pSubheap;
+}
+
+// Releases the subheap, frees its CpuHeap object and sets the pointer to nullptr.
+// Fails and changes nothing if the pointer is nullptr, if this heap is not the parent, or if the subheap has live subheaps.
+// The destructors of objects in the subheap do not run. The rules of Release() apply.
+b8 CpuHeap::DeleteSubheap(CpuHeap*& pSubheap)
+{
+	if (!pSubheap)
+	{
+		DebugLogError(
+			"{}: Heap \"{}\": the subheap pointer is nullptr",
+			__FUNCTION__,
+			GetName()
+		);
+
+		return false;
+	}
+
+	if (pSubheap->m_pParentHeap != this)
+	{
+		LogError(
+			"{}: Heap \"{}\" is not a subheap of heap \"{}\"",
+			__FUNCTION__,
+			pSubheap->GetName(),
+			GetName()
+		);
+
+		return false;
+	}
+
+	if (!pSubheap->Release())
+	{
+		return false;
+	}
+
+	return m_pAllocator->DeleteObject(pSubheap);
+}
+
 std::byte* CpuHeap::GetBasePointer() const
 {
-	return m_pCpuHeapImpl ? m_pCpuHeapImpl->GetBasePointer() : nullptr;
+	return m_pBase;
 }
 
 u64 CpuHeap::GetCapacity() const
 {
-	return m_pCpuHeapImpl ? m_pCpuHeapImpl->GetCapacity() : 0;
+	return m_capacity;
 }
 
 b8 CpuHeap::IsAllocated() const
 {
-	return m_pCpuHeapImpl ? m_pCpuHeapImpl->IsAllocated() : false;
+	return m_pBase != nullptr;
 }
 
 CpuHeapAllocator* CpuHeap::GetAllocator() const
@@ -155,8 +312,46 @@ const char* CpuHeap::GetName() const
 	return m_name;
 }
 
+CpuHeap* CpuHeap::GetParentHeap() const
+{
+	return m_pParentHeap;
+}
+
+u32 CpuHeap::GetSubheapCount() const
+{
+	return m_subheapCount.load(std::memory_order_acquire);
+}
+
+// Gives the memory back to the parent heap or to the OS. It keeps the impl, so that AllocateHeap() can run again.
+// Returns false if the OS does not free the memory.
+b8 CpuHeap::ReleaseMemory()
+{
+	b8 isReleased = true;
+
+	if (m_pParentHeap)
+	{
+		m_pParentHeap->GetAllocator()->GetMemoryResource()->deallocate(
+			m_pBase,
+			static_cast<size_t>(m_capacity),
+			static_cast<size_t>(m_alignment)
+		);
+		m_pParentHeap->m_subheapCount.fetch_sub(1, std::memory_order_release);
+	}
+	else if (m_pCpuHeapImpl)
+	{
+		isReleased = m_pCpuHeapImpl->Release();
+	}
+
+	m_pParentHeap	= nullptr;
+	m_pBase			= nullptr;
+	m_capacity		= 0;
+	m_alignment		= 0;
+
+	return isReleased;
+}
+
 // Creates (CRT new) and initializes the allocator for allocatorType over the memory of this heap.
-// If it fails, it keeps nothing, and AllocateHeap gives the memory back.
+// If it fails, it keeps nothing, and the caller gives the memory back.
 b8 CpuHeap::CreateAllocator(const AllocatorType allocatorType)
 {
 	CpuHeapAllocator* pAllocator	= nullptr;
