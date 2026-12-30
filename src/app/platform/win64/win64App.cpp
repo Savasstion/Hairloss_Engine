@@ -5,7 +5,7 @@
 
 #include <SDL3/SDL_main.h>
 
-// SDL entry point. Prepares the app and gives AppState to SDL through ppAppState.
+// Starts the app: creates all systems and gives AppState to SDL through ppAppState. SDL calls it one time.
 // Order: SDL video, app heap and its allocator, window, renderer
 // If a step fails, it returns SDL_APP_FAILURE. SDL then calls SDL_AppQuit, which releases all resources.
 SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
@@ -79,7 +79,7 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 	return SDL_APP_CONTINUE;
 }
 
-// SDL calls this function for each event. It stops the app on SDL_EVENT_QUIT.
+// Handles one SDL event. It stops the app on SDL_EVENT_QUIT. SDL calls it for each event.
 SDL_AppResult SDL_AppEvent(void* pAppState, SDL_Event* pEvent)
 {
 	if (pEvent->type == SDL_EVENT_QUIT)
@@ -88,7 +88,7 @@ SDL_AppResult SDL_AppEvent(void* pAppState, SDL_Event* pEvent)
 	return SDL_APP_CONTINUE;
 }
 
-// SDL calls this function one time for each frame. It clears and presents the frame with the temporary renderer.
+// Draws one frame: clears and presents it with the temporary renderer. SDL calls it one time for each frame.
 SDL_AppResult SDL_AppIterate(void* pAppState)
 {
 	AppState* pState = static_cast<AppState*>(pAppState);
@@ -102,7 +102,7 @@ SDL_AppResult SDL_AppIterate(void* pAppState)
 	return SDL_APP_CONTINUE;
 }
 
-// SDL calls this function one time when the app stops. SDL also calls it after SDL_AppInit fails.
+// Stops the app and releases all its resources. SDL calls it one time, also after SDL_AppInit fails.
 // Releases in the reverse order: the renderer, the engine objects, then the app heap. The app heap deletes its allocator.
 // Each step checks for nullptr, because SDL_AppInit can stop before it completes all steps.
 void SDL_AppQuit(void* pAppState, SDL_AppResult)
@@ -124,7 +124,7 @@ void SDL_AppQuit(void* pAppState, SDL_AppResult)
 
 		// Engine objects before the heap, because the heap deletes its allocator
 		CpuHeapAllocator* pAppAllocator = pState->m_appHeap.GetAllocator();
-		if (pAppAllocator)
+		if (pAppAllocator && pState->m_pWindow)
 		{
 			pAppAllocator->DeleteObject(pState->m_pWindow);
 		}

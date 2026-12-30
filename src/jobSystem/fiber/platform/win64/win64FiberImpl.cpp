@@ -2,16 +2,19 @@
 
 #if defined(OS_WINDOWS) && defined(HW_X64)
 
+// Makes an impl with no OS fiber
 FiberImpl::FiberImpl()
 {
 	Clear();
 }
 
+// Releases the fiber through Release()
 FiberImpl::~FiberImpl()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Deletes nothing.
 b8 FiberImpl::Clear()
 {
 	m_pNativeFiber	= nullptr;
@@ -153,6 +156,8 @@ b8 FiberImpl::RevertCurrentThread()
 	return true;
 }
 
+// Stops the current fiber and runs pTargetFiber on the current thread.
+// The function returns only when a different fiber switches back. Fails if pTargetFiber has no OS fiber.
 b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
 {
 	void* pTargetNativeFiber = pTargetFiber ? pTargetFiber->GetNativeFiberHandle() : nullptr;
@@ -171,12 +176,13 @@ b8 FiberImpl::SwitchTo(Fiber* pTargetFiber)
 	return true;
 }
 
+// Returns the Win32 fiber address. Returns nullptr if there is no fiber.
 void* FiberImpl::GetNativeFiberHandle() const
 {
 	return m_pNativeFiber;
 }
 
-// Win32 start routine. It calls the engine entry point.
+// Runs the engine entry point on a new fiber. Win32 calls it at the first switch to the fiber.
 // If the entry point returns, the function aborts, because a return from a fiber stops the thread.
 void WINAPI FiberImpl::NativeFiberEntry(void* pParam)
 {

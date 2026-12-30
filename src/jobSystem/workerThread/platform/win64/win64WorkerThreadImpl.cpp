@@ -2,16 +2,19 @@
 
 #if defined(OS_WINDOWS) && defined(HW_X64)
 
+// Makes an impl with no OS thread
 WorkerThreadImpl::WorkerThreadImpl()
 {
 	Clear();
 }
 
+// Joins the thread through Release()
 WorkerThreadImpl::~WorkerThreadImpl()
 {
 	Release();
 }
 
+// Sets all members to their empty values. It does not stop the thread or close its handle.
 b8 WorkerThreadImpl::Clear()
 {
 	m_pThreadHandle	= nullptr;
@@ -22,6 +25,7 @@ b8 WorkerThreadImpl::Clear()
 	return true;
 }
 
+// Waits until the thread ends, closes its handle, then clears the state. Returns false if the wait fails.
 b8 WorkerThreadImpl::Release()
 {
 	const b8 isJoined = m_pThreadHandle ? JoinThread() : true;
@@ -31,6 +35,7 @@ b8 WorkerThreadImpl::Release()
 	return isJoined;
 }
 
+// Starts an OS thread that runs desc.m_pEntryPoint on one logical core.
 // Creates the thread suspended. Then it locks the thread to logical core desc.m_coreIndex, sets the debugger name and resumes the thread.
 // The lock prevents core switches. If the lock fails, the thread stops before it runs code, and the function fails.
 b8 WorkerThreadImpl::StartThread(const WorkerThreadCreationDesc& desc)
@@ -189,7 +194,8 @@ b8 WorkerThreadImpl::JoinThread()
 	return true;
 }
 
-// Reads the process affinity mask of processor group 0. Each set bit is one logical core that the process can use.
+// Writes the logical cores that this process can use to pCoreIndices, in order. Returns the count.
+// It reads the process affinity mask of processor group 0. Each set bit is one logical core that the process can use.
 // If the system has more logical cores than group 0, it logs one warning. The other groups stay unused.
 u32 WorkerThreadImpl::GetAvailableCores(u32* pCoreIndices, const u32 maxCount)
 {
@@ -229,7 +235,7 @@ u32 WorkerThreadImpl::GetAvailableCores(u32* pCoreIndices, const u32 maxCount)
 	return coreCount;
 }
 
-// Locks the thread that calls it to one logical core
+// Locks the current thread to one logical core, so that the OS does not move it to a different core.
 b8 WorkerThreadImpl::LockCurrentThreadToCore(const u32 coreIndex)
 {
 	if (coreIndex >= maxCoreCount)
@@ -260,12 +266,13 @@ b8 WorkerThreadImpl::LockCurrentThreadToCore(const u32 coreIndex)
 	return true;
 }
 
+// Returns the logical core that runs the current thread now
 u32 WorkerThreadImpl::GetCurrentCoreIndex()
 {
 	return static_cast<u32>(GetCurrentProcessorNumber());
 }
 
-// Win32 start routine. It calls the engine entry point.
+// Runs the engine entry point on a new thread. Win32 calls it when the thread starts.
 DWORD WINAPI WorkerThreadImpl::NativeThreadEntry(void* pParam)
 {
 	WorkerThreadImpl* pWorkerThreadImpl = static_cast<WorkerThreadImpl*>(pParam);

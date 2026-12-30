@@ -5,6 +5,7 @@ namespace
 	s32 constructedCount = 0;
 	s32 destructedCount = 0;
 
+	// Counts the calls of its constructor and its destructor
 	struct CountedObject
 	{
 		u64 m_value;
@@ -13,6 +14,7 @@ namespace
 		~CountedObject() { ++destructedCount; }
 	};
 
+	// Counts the calls of its constructor and its destructor. It has a default constructor, for arrays.
 	struct ArrayElement
 	{
 		u64 m_value;

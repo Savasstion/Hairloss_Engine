@@ -5,6 +5,7 @@ namespace
 	s32 constructedCount = 0;
 	s32 destructedCount = 0;
 
+	// Counts the calls of its constructor and its destructor
 	struct CountedObject
 	{
 		u64 m_value;
@@ -13,6 +14,7 @@ namespace
 		~CountedObject() { ++destructedCount; }
 	};
 
+	// Counts the calls of its constructor and its destructor. It has a default constructor, for arrays.
 	struct ArrayElement
 	{
 		u64 m_value;
@@ -236,8 +238,10 @@ TEST_CASE("CpuHeapFreeListAllocator NewArray And DeleteArray Fail Safely With Ba
 	REQUIRE(pAllocator->DeleteArray(pArray, 4));
 	REQUIRE(destructedCount == 4);
 
-	// A nullptr array is a no-op
+	// A nullptr only logs a warning, because there is nothing to delete
 	REQUIRE(pAllocator->DeleteArray(pArray, 4));
+	u64* pNoObject = nullptr;
+	REQUIRE(pAllocator->DeleteObject(pNoObject));
 }
 
 TEST_CASE("CpuHeapFreeListAllocator Allocates And Frees On Many Threads", "[memory]")

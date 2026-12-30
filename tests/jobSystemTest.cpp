@@ -16,6 +16,7 @@ struct ParentJobData
 	b8 m_isWaitSuccessful;
 };
 
+// Starts the child jobs, waits for them in the job, then records if the wait was successful
 void ParentJob(JobSystem* pJobSystem, void* pParam)
 {
 	ParentJobData* pData = static_cast<ParentJobData*>(pParam);
@@ -68,6 +69,7 @@ struct OrderJobData
 	u32 m_jobId;
 };
 
+// Writes its job id into the next slot of the order record
 void RecordOrderJob(JobSystem*, void* pParam)
 {
 	OrderJobData* pData = static_cast<OrderJobData*>(pParam);
@@ -97,6 +99,7 @@ struct FrameJobData
 	b8 m_isEveryWaitSuccessful;
 };
 
+// Starts the child jobs of one frame and waits for them. Then it checks the child count and goes to the next frame.
 void UpdateTestFrameJob(JobSystem* pJobSystem, void* pParam)
 {
 	FrameJobData* pData = static_cast<FrameJobData*>(pParam);
@@ -145,7 +148,7 @@ struct TestHandOffState
 	std::atomic<u32> m_badInCount;
 };
 
-// Child job: reads the frame data only
+// Checks that the frame data is the data of the current frame. It only reads the data.
 void ReadHandOffInJob(JobSystem*, void* pParam)
 {
 	TestHandOffState* pState = static_cast<TestHandOffState*>(pParam);
@@ -156,7 +159,8 @@ void ReadHandOffInJob(JobSystem*, void* pParam)
 	}
 }
 
-// Frame job: reads m_frameIn and m_frameCount, writes only its own output buffer
+// Runs the child jobs of one frame, then copies the frame data to the output buffer of that frame.
+// It reads m_frameIn and m_frameCount. It writes only its own output buffer.
 void UpdateHandOffFrameJob(JobSystem* pJobSystem, void* pParam)
 {
 	TestHandOffState* pState = static_cast<TestHandOffState*>(pParam);
@@ -192,6 +196,7 @@ struct EmptyPoolData
 	std::atomic<u32> m_failCount;
 };
 
+// Keeps its worker busy until the test opens the gate
 void SpinUntilGateOpenJob(JobSystem*, void* pParam)
 {
 	EmptyPoolData* pData = static_cast<EmptyPoolData*>(pParam);
@@ -203,6 +208,7 @@ void SpinUntilGateOpenJob(JobSystem*, void* pParam)
 	}
 }
 
+// Waits for the gate job, so that its fiber stays on the wait list
 void WaitForGateCounterJob(JobSystem* pJobSystem, void* pParam)
 {
 	EmptyPoolData* pData = static_cast<EmptyPoolData*>(pParam);
@@ -213,6 +219,7 @@ void WaitForGateCounterJob(JobSystem* pJobSystem, void* pParam)
 	}
 }
 
+// Keeps its worker busy until the test lets the child job end
 void SpinUntilChildOpenJob(JobSystem*, void* pParam)
 {
 	EmptyPoolData* pData = static_cast<EmptyPoolData*>(pParam);
@@ -223,6 +230,7 @@ void SpinUntilChildOpenJob(JobSystem*, void* pParam)
 	}
 }
 
+// Starts the child job that spins, then waits for it while the fiber pool is empty
 void WaitForSpinChildJob(JobSystem* pJobSystem, void* pParam)
 {
 	EmptyPoolData* pData = static_cast<EmptyPoolData*>(pParam);
@@ -258,6 +266,7 @@ struct EndedWaitParam
 	u32 m_value;	// hold job index or target value
 };
 
+// Keeps its worker busy until its gate opens. Hold job 1 then starts a child job and waits for it.
 void HoldThenWaitForChildJob(JobSystem* pJobSystem, void* pParam)
 {
 	EndedWaitParam* pHoldParam	= static_cast<EndedWaitParam*>(pParam);
@@ -282,6 +291,7 @@ void HoldThenWaitForChildJob(JobSystem* pJobSystem, void* pParam)
 	}
 }
 
+// Waits until the hold counter reaches the target value in its parameter
 void WaitForHoldCounterJob(JobSystem* pJobSystem, void* pParam)
 {
 	EndedWaitParam* pWaitParam	= static_cast<EndedWaitParam*>(pParam);
@@ -293,7 +303,7 @@ void WaitForHoldCounterJob(JobSystem* pJobSystem, void* pParam)
 	}
 }
 
-// Polls isDone every 1 ms, for up to 2 s.
+// Waits until isDone returns true. It polls every 1 ms, for up to 2 s. Returns false if the time ends.
 // Example use: REQUIRE(WaitUntil([&]() { return isRunning.load(); }));
 template<typename T>
 	requires std::invocable<const T&>
@@ -336,6 +346,7 @@ struct LongListWaitParam
 	u32 m_targetValue;
 };
 
+// Keeps its worker busy until the test opens the gate of this job
 void SpinUntilListGateOpenJob(JobSystem*, void* pParam)
 {
 	LongListGateParam* pGateParam = static_cast<LongListGateParam*>(pParam);
@@ -347,6 +358,7 @@ void SpinUntilListGateOpenJob(JobSystem*, void* pParam)
 	}
 }
 
+// Waits for the gate counter with its own target value, then counts itself as resumed for that value
 void WaitForListGateJob(JobSystem* pJobSystem, void* pParam)
 {
 	LongListWaitParam* pWaitParam	= static_cast<LongListWaitParam*>(pParam);
@@ -388,7 +400,8 @@ struct WorkerIndexData
 	std::atomic<u32> m_failCount;
 };
 
-// Records the thread of the worker index. Fails if a different thread used the same index before.
+// Checks that each worker index belongs to only one thread.
+// It records the thread of the worker index. It counts a failure if a different thread used the same index before.
 void CheckWorkerIndex(WorkerIndexData* pData)
 {
 	const u32 workerIndex				= GetCurrentWorkerIndex();
@@ -415,6 +428,7 @@ void CheckWorkerIndex(WorkerIndexData* pData)
 	pData->m_checkCount.fetch_add(1);
 }
 
+// Does nothing. The parent job only needs a child to wait for.
 void EmptyWorkerIndexChildJob(JobSystem*, void*)
 {
 }
@@ -451,7 +465,7 @@ struct CoreCheckData
 	std::atomic<u32> m_failCount;
 };
 
-// Counts a failure if the current thread is not a worker, or if it does not run on the core of its worker
+// Checks that the current thread is a worker and runs on the core of that worker. If not, it counts a failure.
 void CheckWorkerCore(JobSystem* pJobSystem, CoreCheckData* pData)
 {
 	const u32 workerIndex = GetCurrentWorkerIndex();
@@ -1186,6 +1200,7 @@ struct MutexOrderData
 	u32 m_jobId;
 };
 
+// Locks the job mutex and writes its job id into the next slot of the order record
 void LockAndRecordOrderJob(JobSystem* pJobSystem, void* pParam)
 {
 	MutexOrderData* pData = static_cast<MutexOrderData*>(pParam);
@@ -1209,6 +1224,7 @@ struct MutexHoldData
 	u32 m_value;
 };
 
+// Holds the job mutex until a thread outside the job system waits for it. Then it sets m_value and unlocks the mutex.
 void HoldUntilThreadWaitsJob(JobSystem* pJobSystem, void* pParam)
 {
 	MutexHoldData* pData = static_cast<MutexHoldData*>(pParam);
@@ -1256,6 +1272,7 @@ struct MutexCountData
 	std::atomic<u32> m_failCount;
 };
 
+// Locks and unlocks the job mutex, then counts itself as done
 void LockAndCountJob(JobSystem* pJobSystem, void* pParam)
 {
 	MutexCountData* pData = static_cast<MutexCountData*>(pParam);
@@ -1543,6 +1560,7 @@ u64 AddPartsOnThread(const SumPart* pParts, const u32 partCount)
 	return sum;
 }
 
+// Adds the random numbers of one part and keeps the sum in that part
 void AddNumbersJob(JobSystem*, void* pParam)
 {
 	SumPart* pPart	= static_cast<SumPart*>(pParam);
@@ -1573,6 +1591,7 @@ b8 AddPartsWithJobs(JobSystem* pJobSystem, SumPart* pParts, const u32 partCount,
 	return true;
 }
 
+// Calculates A with child jobs
 void CalculateAJob(JobSystem* pJobSystem, void* pParam)
 {
 	SumTestData* pData = static_cast<SumTestData*>(pParam);
@@ -1582,6 +1601,7 @@ void CalculateAJob(JobSystem* pJobSystem, void* pParam)
 	}
 }
 
+// Calculates B with child jobs
 void CalculateBJob(JobSystem* pJobSystem, void* pParam)
 {
 	SumTestData* pData = static_cast<SumTestData*>(pParam);
@@ -1660,13 +1680,13 @@ void SumMainJob(JobSystem* pJobSystem, void* pParam)
 	}
 }
 
-// Milliseconds between two times
+// Returns the milliseconds between two times
 f64 GetMilliseconds(const std::chrono::steady_clock::time_point startTime, const std::chrono::steady_clock::time_point endTime)
 {
 	return std::chrono::duration<f64, std::milli>(endTime - startTime).count();
 }
 
-// Calculates A, B and C on one thread, then with jobs. Both versions add the same numbers, so the results must be equal.
+// Compares one thread with the job system: calculates A, B and C in both ways. The results must be equal.
 // It logs the two times, without the prints and without the start of the job system. It does not check them, because they depend on the PC.
 // The numbers come from the Catch2 seed. To get the same numbers again, use --rng-seed.
 void RunSumTest(const u64 numberCount)

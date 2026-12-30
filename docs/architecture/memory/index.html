@@ -106,7 +106,7 @@ tests/
 			<li><code>CpuHeapFreeListAllocator</code> holds a <code>FreeListMemoryResource</code> by value. Because of this, <code>allocatorIncludes.h</code> includes <code>memoryResource/freeListMemoryResource.h</code> immediately before <code>cpuHeapFreeListAllocator.h</code>.</li>
 			<li>Each allocator also holds a <code>LockedMemoryResource</code> by value, and this holds an <code>AdaptiveLock</code>. Because of this, <code>memoryIncludes.h</code> includes the leaf headers <code>syncDefines.h</code> and <code>adaptiveLock.h</code>. It does not include <code>syncIncludes.h</code>: if a <code>.cpp</code> starts from that header, <code>#pragma once</code> skips it here, and the lock is not declared.</li>
 			<li><code>CpuHeap</code> has no <code>NewObject</code> template, because the compiler can read <code>cpuHeap.h</code> before the allocator headers.</li>
-			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason.</li>
+			<li>The <code>NewObject</code> and <code>DeleteObject</code> templates log through <code>CheckInitialized</code>, which is in a <code>.cpp</code>. The <a href="chapter02Allocators.html#arrays">array templates</a> also use <code>CheckArrayCount</code>, for the same reason. The delete templates use <code>LogNothingToDelete</code>.</li>
 		</ul>
 	</div>
 </section>

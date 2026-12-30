@@ -233,12 +233,19 @@ class CpuHeapFreeListAllocator final : public CpuHeapAllocator
 ```
 
 **Function comments** (in the `.cpp`, immediately above the definition of a function, with no blank line before the signature)
-- They tell the purpose, usage, caveats and other important details of the function.
-- Use one line or more, as the function needs. Use `//` lines that are short and factual. Do not add words that give no data.
-- They are optional. Do not write them if the name and the signature give all the data (`GetCapacity()`).
+- **Each function has one.** This includes constructors, destructors, `Clear()`, getters and test helpers.
+  One short line is sufficient for a simple function. A `TEST_CASE` does not need one, because its name is the description.
+- **The first line tells what the function does.** Start it with a verb. If the purpose is not clear, also tell the purpose.
+- Do not start with the logs, the failures, the callers or the implementation. If they are important, put them after the first line.
+  This rule also applies to the function notes in a header comment.
+  - Incorrect: `// CheckNoSubheaps(): logs if the heap has live subheaps`
+  - Correct: `// CheckNoSubheaps(): tells if a reset is safe. A reset gives the memory of live subheaps to other objects.`
+- After the first line, write the usage, the caveats and other important details.
+- Use `//` lines that are short and factual. Do not add words that give no data.
 - Do not put comments on header declarations. Put notes about the full class in its header comment.
+  If a function has no definition in a `.cpp` (templates, pure virtual functions), put its comment in the header.
 ```cpp
-// Best fit: finds the smallest free block that holds the header, the padding and the data. Cost: O(free blocks).
+// Allocates from the smallest free block that holds the header, the padding and the data (best fit). Cost: O(free blocks).
 // If the part that is left can hold a free node, it becomes a new free block. If not, the function gives the full block.
 // If no block fits, it logs the free bytes and the block count. Then the upstream aborts.
 void* FreeListMemoryResource::do_allocate(size_t sizeInBytes, size_t alignmentInBytes)
@@ -311,6 +318,8 @@ Use the `platformConfigTypes.h` typedefs, not raw keywords:
 | Acronyms | Upper case in functions; `Cpu`/`Gpu` in type and file names | `GetNativeWindowHandle`, `CpuHeap`, `cpuHeap.h` |
 | Files / folders | `camelCase`; platform files start with the tag | `windowIncludes.h`, `win64WindowImpl.cpp`, `memory/cpuHeap/` |
 
+- **A function name tells what the function does.** Use a verb and its object: `DeleteSubheap`, `CheckArrayCount`.
+  Do not use names that do not tell the action, for example `Process`, `Handle` or `DoWork`.
 - Always use `enum class`.
 - Use American spelling in identifiers and logs: `Initialize`, `initialized`.
 - Do not use names that are the same as OS macros: `CreateAppWindow`, not `CreateWindow`. Do not use
@@ -370,6 +379,9 @@ public:
 ### 6.3 Functions
 - Functions that can fail **return `b8`** (`true` = success). The caller checks the result and gives it to its own caller.
 - Put guard clauses first: validate, log and `return false`. Then do the work and `return true`.
+- If a delete, free or release function gets a `nullptr`, it has nothing to do. Call `DebugLogWarning` and `return true`.
+  If the pointer can correctly be `nullptr`, for example after an incomplete start, check it before the call.
+  If a function needs the pointer to do its work, a `nullptr` is a failure: log an error and `return false`.
 - **Do not use exceptions.** Report failures with a `b8` return and a log line.
 - Pass structs **by `const&`**. Put creation parameters together in a `<Thing>CreationDesc` in `<module>Types.h`.
 - **Always brace-initialize descs** (`Desc desc{ ... }` or `Desc desc{}`). Then the compiler sets the members
@@ -496,6 +508,7 @@ start and stop order, see the [app doc](docs/architecture/app/index.html).
 - [ ] Engine objects through `CpuHeapAllocator::NewObject` / `DeleteObject` with raw pointers (only the §6.4 exceptions)
 - [ ] Engine objects deleted before their `CpuHeap` is released, unless all that they own is in that heap (§6.5)
 - [ ] Functions that can fail return `b8` and log failures with `"{}: ..."` + `__FUNCTION__`
+- [ ] Each function has a comment, and its first line tells what the function does, not what it logs (§4.4)
 - [ ] Short comments, no AGENTS.md references in code
 - [ ] Trailing comments only describe; ownership, usage and caveats go in header or function comments
 - [ ] Comments and documents follow ASD-STE100 Simplified Technical English (§4.5)

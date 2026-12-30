@@ -1,15 +1,18 @@
 #include "syncIncludes.h"
 
+// Makes an unlocked lock
 AdaptiveLock::AdaptiveLock()
 {
 	Clear();
 }
 
+// Releases the lock through Release()
 AdaptiveLock::~AdaptiveLock()
 {
 	Release();
 }
 
+// Sets the state to unlocked. It does not wake threads that wait.
 b8 AdaptiveLock::Clear()
 {
 	m_state.store(0, std::memory_order_relaxed);
@@ -17,6 +20,7 @@ b8 AdaptiveLock::Clear()
 	return true;
 }
 
+// Clears the lock. The lock owns no resources.
 b8 AdaptiveLock::Release()
 {
 	Clear();
@@ -24,6 +28,7 @@ b8 AdaptiveLock::Release()
 	return true;
 }
 
+// Locks the lock. If a different thread holds it, the function waits until that thread unlocks it.
 // Spins for adaptiveLockSpinCount tries, because most holders unlock soon.
 // Then it sets the state to 2 and waits in the OS (std::atomic wait). Unlock() wakes one waiter.
 // A thread that wakes sets the state to 2 again, because more threads can wait.
@@ -48,6 +53,7 @@ void AdaptiveLock::Lock()
 	}
 }
 
+// Locks the lock only if it is unlocked. It never waits. Returns false if a thread holds the lock.
 b8 AdaptiveLock::TryLock()
 {
 	u32 expectedState = 0;
@@ -55,7 +61,8 @@ b8 AdaptiveLock::TryLock()
 	return m_state.compare_exchange_strong(expectedState, 1, std::memory_order_acquire, std::memory_order_relaxed);
 }
 
-// Wakes one waiter only if a thread can wait in the OS
+// Unlocks the lock, so that a different thread can lock it. Call it only from the thread that holds the lock.
+// It wakes one waiter, but only if a thread can wait in the OS.
 void AdaptiveLock::Unlock()
 {
 	if (m_state.exchange(0, std::memory_order_release) == 2)

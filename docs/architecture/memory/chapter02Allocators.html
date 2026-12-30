@@ -57,7 +57,7 @@
 		<p>They call <code>polymorphic_allocator::new_object</code> and <code>delete_object</code>.</p>
 		<ul>
 			<li><code>NewObject</code> returns <code>nullptr</code> if the allocator is not initialized. If the heap is full, it aborts.</li>
-			<li><code>DeleteObject</code> sets the pointer to <code>nullptr</code>. It accepts <code>nullptr</code> and <code>const T*</code>.</li>
+			<li><code>DeleteObject</code> sets the pointer to <code>nullptr</code>. It accepts <code>const T*</code>. If the pointer is already <code>nullptr</code>, it logs a debug warning and returns <code>true</code>.</li>
 			<li><code>DeleteObject</code> needs the exact type of the created object. A base pointer frees the wrong address and size.</li>
 			<li>Polymorphic classes that <code>DeleteObject</code> deletes must be <code>final</code>. A <code>static_assert</code> checks this.</li>
 		</ul>
@@ -73,7 +73,7 @@
 			<li><code>NewArray</code> allocates count objects and value-constructs each one. A <code>u32</code> array starts at 0, and a class array calls the default constructor.</li>
 			<li><code>DeleteArray</code> destroys each object, frees the memory and sets the pointer to <code>nullptr</code>. It needs the same count as <code>NewArray</code>, because the allocator frees by size.</li>
 			<li>Both check the count. A count of 0, or a count that makes <code>count * sizeof(T)</code> overflow, logs and fails.</li>
-			<li><code>DeleteArray</code> needs the exact type of the elements. Polymorphic classes must be <code>final</code>. A <code>static_assert</code> checks this. It accepts <code>nullptr</code> and <code>const T*</code>.</li>
+			<li><code>DeleteArray</code> needs the exact type of the elements. Polymorphic classes must be <code>final</code>. A <code>static_assert</code> checks this. It accepts <code>const T*</code>. For a <code>nullptr</code>, it does the same as <code>DeleteObject</code>.</li>
 			<li>Templates in this header cannot log, because the compiler can read it before <code>logging.h</code>. So <code>CheckArrayCount</code> is in the cpp file.</li>
 		</ul>
 		<div class="code"><header><span>Example: a table with a fixed size</span><button type="button">Copy</button></header><pre><code>u32* pIndices = pAllocator-&gt;NewArray&lt;u32&gt;(256);	<span class="c">// all values are 0</span>

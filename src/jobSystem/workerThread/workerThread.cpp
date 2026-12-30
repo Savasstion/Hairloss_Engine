@@ -19,11 +19,13 @@ WorkerThread::WorkerThread(CpuHeapAllocator* pAllocator)
 	m_pWorkerThreadImpl = m_pAllocator->NewObject<WorkerThreadImpl>();
 }
 
+// Releases the thread through Release()
 WorkerThread::~WorkerThread()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 WorkerThread::Clear()
 {
 	m_pAllocator		= nullptr;
@@ -45,6 +47,7 @@ b8 WorkerThread::Release()
 	return true;
 }
 
+// Starts the OS thread on the logical core in desc. The thread runs the entry point in desc.
 b8 WorkerThread::StartThread(const WorkerThreadCreationDesc& desc)
 {
 	if (!m_pWorkerThreadImpl)
@@ -60,6 +63,7 @@ b8 WorkerThread::StartThread(const WorkerThreadCreationDesc& desc)
 	return m_pWorkerThreadImpl->StartThread(desc);
 }
 
+// Waits until the thread ends. The entry point must return, or the function waits forever.
 b8 WorkerThread::JoinThread()
 {
 	if (!m_pWorkerThreadImpl)
@@ -92,12 +96,13 @@ u32 WorkerThread::GetAvailableCores(u32* pCoreIndices, const u32 maxCount)
 	return WorkerThreadImpl::GetAvailableCores(pCoreIndices, maxCount);
 }
 
+// Locks the current thread to one logical core, so that the OS does not move it to a different core.
 b8 WorkerThread::LockCurrentThreadToCore(const u32 coreIndex)
 {
 	return WorkerThreadImpl::LockCurrentThreadToCore(coreIndex);
 }
 
-// Logical core that runs the current thread now. For tests and the profiler.
+// Returns the logical core that runs the current thread now. For tests and the profiler.
 u32 WorkerThread::GetCurrentCoreIndex()
 {
 	return WorkerThreadImpl::GetCurrentCoreIndex();

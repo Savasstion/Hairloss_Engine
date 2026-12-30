@@ -20,11 +20,13 @@ Fiber::Fiber(CpuHeapAllocator* pAllocator)
 	m_pFiberImpl = m_pAllocator->NewObject<FiberImpl>();
 }
 
+// Releases the fiber through Release()
 Fiber::~Fiber()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 Fiber::Clear()
 {
 	m_pAllocator	= nullptr;
@@ -46,6 +48,7 @@ b8 Fiber::Release()
 	return true;
 }
 
+// Creates the OS fiber with its own stack. It does not run until the first SwitchTo() to it.
 b8 Fiber::CreateFiberContext(const FiberCreationDesc& desc)
 {
 	if (!m_pFiberImpl)
@@ -61,6 +64,7 @@ b8 Fiber::CreateFiberContext(const FiberCreationDesc& desc)
 	return m_pFiberImpl->CreateFiberContext(desc);
 }
 
+// Converts the current thread to a fiber. A thread must be a fiber before it can switch to other fibers.
 b8 Fiber::ConvertCurrentThread()
 {
 	if (!m_pFiberImpl)
@@ -76,6 +80,7 @@ b8 Fiber::ConvertCurrentThread()
 	return m_pFiberImpl->ConvertCurrentThread();
 }
 
+// Converts the current thread back to a normal thread. Call it on the thread fiber, after the last switch back.
 b8 Fiber::RevertCurrentThread()
 {
 	if (!m_pFiberImpl)
@@ -91,7 +96,7 @@ b8 Fiber::RevertCurrentThread()
 	return m_pFiberImpl->RevertCurrentThread();
 }
 
-// Saves the registers of this fiber and resumes pTargetFiber.
+// Stops this fiber and runs pTargetFiber on the current thread. It saves the registers of this fiber.
 // The function returns only when a different fiber switches back to this fiber, possibly on a different thread.
 b8 Fiber::SwitchTo(Fiber* pTargetFiber)
 {

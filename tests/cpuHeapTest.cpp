@@ -278,8 +278,9 @@ TEST_CASE("CpuHeap DeleteSubheap Accepts Only Its Own Subheaps", "[memory]")
 	TestCpuHeap testHeap(KB(64), AllocatorType::FREE_LIST);
 	TestCpuHeap otherTestHeap(KB(64), AllocatorType::FREE_LIST);
 
+	// Only logs a warning, because there is nothing to delete
 	CpuHeap* pNoHeap = nullptr;
-	REQUIRE_FALSE(testHeap.m_cpuHeap.DeleteSubheap(pNoHeap));
+	REQUIRE(testHeap.m_cpuHeap.DeleteSubheap(pNoHeap));
 
 	CpuHeap* pSubheap = testHeap.m_cpuHeap.CreateSubheap(CpuHeapCreationDesc{ KB(16) });
 	REQUIRE_FALSE(otherTestHeap.m_cpuHeap.DeleteSubheap(pSubheap));
@@ -293,8 +294,9 @@ TEST_CASE("CpuHeap DeleteSubheap Accepts Only Its Own Subheaps", "[memory]")
 
 	REQUIRE(testHeap.m_cpuHeap.DeleteSubheap(pSubheap));
 
-	// The pointer is nullptr after the first call, and a second call fails
-	REQUIRE_FALSE(testHeap.m_cpuHeap.DeleteSubheap(pSubheap));
+	// The pointer is nullptr after the first call, and a second call does nothing
+	REQUIRE(testHeap.m_cpuHeap.DeleteSubheap(pSubheap));
+	REQUIRE(testHeap.m_cpuHeap.GetSubheapCount() == 0);
 }
 
 TEST_CASE("CpuHeap Subheaps Can Have Subheaps", "[memory]")

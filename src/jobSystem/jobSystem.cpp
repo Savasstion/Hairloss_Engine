@@ -1,6 +1,7 @@
 #include "jobSystemIncludes.h"
 
-// Keeps pAllocator. It allocates nothing. To create the fibers and start the workers, call Initialize().
+// Makes a job system with no workers. It keeps pAllocator and allocates nothing.
+// To create the fibers and start the workers, call Initialize().
 JobSystem::JobSystem(CpuHeapAllocator* pAllocator)
 {
 	Clear();
@@ -15,11 +16,13 @@ JobSystem::JobSystem(CpuHeapAllocator* pAllocator)
 	}
 }
 
+// Releases the job system through Release()
 JobSystem::~JobSystem()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Stops no worker and frees nothing.
 b8 JobSystem::Clear()
 {
 	m_pAllocator		= nullptr;
@@ -43,6 +46,7 @@ b8 JobSystem::Clear()
 	return true;
 }
 
+// Stops the job system and frees all its memory.
 // Asks the workers to stop and joins them. Then it deletes the threads, the fibers, the counters and the queues.
 // Call it only when no job runs and no fiber waits. Fibers on a wait list are lost.
 // If a worker does not stop, it frees nothing, because that worker can still use the memory. The memory goes with the heap.
@@ -91,14 +95,22 @@ b8 JobSystem::Release()
 		return false;
 	}
 
+	// After an incomplete Initialize, some objects do not exist
 	b8 isReleased = true;
 	if (m_pAllocator && m_pWorkerStates)
 	{
 		for (u32 workerIndex = 0; workerIndex < m_workerThreadCount; ++workerIndex)
 		{
 			WorkerState& workerState = m_pWorkerStates[workerIndex];
-			isReleased = m_pAllocator->DeleteObject(workerState.m_pThread) && isReleased;
-			isReleased = m_pAllocator->DeleteObject(workerState.m_pThreadFiber) && isReleased;
+			if (workerState.m_pThread)
+			{
+				isReleased = m_pAllocator->DeleteObject(workerState.m_pThread) && isReleased;
+			}
+
+			if (workerState.m_pThreadFiber)
+			{
+				isReleased = m_pAllocator->DeleteObject(workerState.m_pThreadFiber) && isReleased;
+			}
 		}
 
 		isReleased = m_pAllocator->DeleteArray(m_pWorkerStates, m_workerThreadCount) && isReleased;
@@ -109,7 +121,10 @@ b8 JobSystem::Release()
 	{
 		for (u32 fiberIndex = 0; fiberIndex < m_fiberCount; ++fiberIndex)
 		{
-			isReleased = m_pAllocator->DeleteObject(m_ppFibers[fiberIndex]) && isReleased;
+			if (m_ppFibers[fiberIndex])
+			{
+				isReleased = m_pAllocator->DeleteObject(m_ppFibers[fiberIndex]) && isReleased;
+			}
 		}
 
 		isReleased = m_pAllocator->DeleteArray(m_ppFibers, m_fiberCount) && isReleased;
@@ -151,6 +166,7 @@ b8 JobSystem::Release()
 	return isReleased;
 }
 
+// Starts the job system: creates the queues, the fibers, the counters and the worker threads.
 // Order: core list, main thread core lock, queues, fibers, counters, then worker threads. All allocation occurs here, on the current thread.
 // Zero values in desc use the defaults. The main thread and worker 0 get the first available core. Worker i gets the available core i.
 // With more workers than cores, the cores repeat, and two workers share a core. Then the function logs a warning.
@@ -307,6 +323,7 @@ b8 JobSystem::Initialize(const JobSystemCreationDesc& desc)
 	return true;
 }
 
+// Gives jobCount jobs to the workers and returns before the jobs are complete. Use the counter to wait for them.
 // Takes a counter from the pool and sets it to jobCount. Then it pushes each job to the job queue and wakes workers that sleep.
 // The caller owns the counter. Free it with WaitForCounterAndFree() or FreeCounter().
 // ppCounter can be nullptr for jobs that nobody waits for.
@@ -462,7 +479,8 @@ b8 JobSystem::WaitForCounter(JobCounter* pCounter, const u32 targetValue)
 	return true;
 }
 
-// Waits, then gives the counter back to the pool. Only one waiter can free a counter.
+// Waits until the counter value is targetValue or less. Then it gives the counter back to the pool.
+// Only one waiter can free a counter.
 b8 JobSystem::WaitForCounterAndFree(JobCounter*& pCounter, const u32 targetValue)
 {
 	if (!WaitForCounter(pCounter, targetValue))
@@ -479,6 +497,7 @@ b8 JobSystem::WaitForCounterAndFree(JobCounter*& pCounter, const u32 targetValue
 }
 
 // Gives the counter back to the pool and sets the pointer to nullptr.
+// If the pointer is already nullptr, it logs a warning and returns true.
 // Fails if the counter value is not 0 or if fibers wait for it.
 // The lock makes sure that the last FinishJob is complete. Then it waits until the threads outside the job system leave their wait.
 // They leave soon, because the value is 0. Free a counter only when no other code can start a wait on it.
@@ -486,6 +505,11 @@ b8 JobSystem::FreeCounter(JobCounter*& pCounter)
 {
 	if (!pCounter)
 	{
+		DebugLogWarning(
+			"{}: Counter is nullptr, nothing to free",
+			__FUNCTION__
+		);
+
 		return true;
 	}
 
@@ -518,7 +542,8 @@ b8 JobSystem::FreeCounter(JobCounter*& pCounter)
 	return true;
 }
 
-// Locks the job mutex. Fast path: one compare-exchange if the mutex is unlocked.
+// Locks the job mutex, so that only one job or thread uses the protected data. If it is locked, the function waits.
+// Fast path: one compare-exchange if the mutex is unlocked.
 // In a job: if a different job holds the mutex, the fiber goes to the end of the wait list. The worker continues on a different fiber.
 // UnlockJobMutex() gives the mutex directly to the first fiber on the list. So, when the fiber resumes, it holds the mutex.
 // On other threads: the thread blocks with std::atomic::wait.
@@ -698,12 +723,13 @@ b8 JobSystem::UnlockJobMutex(JobMutex* pMutex)
 	return true;
 }
 
+// Returns the number of worker threads
 u32 JobSystem::GetWorkerThreadCount() const
 {
 	return m_workerThreadCount;
 }
 
-// Logical core of a worker. For tests and the profiler.
+// Returns the logical core of a worker. For tests and the profiler.
 u32 JobSystem::GetWorkerCoreIndex(const u32 workerIndex) const
 {
 	if (!m_pWorkerStates || workerIndex >= m_workerThreadCount)
@@ -721,18 +747,20 @@ u32 JobSystem::GetWorkerCoreIndex(const u32 workerIndex) const
 	return m_pWorkerStates[workerIndex].m_coreIndex;
 }
 
-// A snapshot of the workers that sleep now. For tests and the profiler.
+// Returns the number of workers that sleep now. A snapshot, for tests and the profiler.
 u32 JobSystem::GetSleepingWorkerCount() const
 {
 	return m_sleepingWorkerCount.load(std::memory_order_relaxed);
 }
 
+// Tells if the current thread is a worker thread. Only a worker can switch fibers in a wait. Other threads block.
 b8 JobSystem::IsWorkerThread() const
 {
 	return GetCurrentWorkerIndex() != invalidWorkerIndex;
 }
 
-// Thread function of each worker. Converts the thread to a fiber, then switches to a pool fiber that runs the worker loop.
+// Runs one worker thread, from its start to its stop.
+// It converts the thread to a fiber, then switches to a pool fiber that runs the worker loop.
 // The loop switches back here when Release() asks the workers to stop.
 // It reports its start to Initialize(). If the conversion fails or no fiber is free, it reports a failure, logs and stops.
 // No job runs before Initialize() returns, so all fibers are free here. A pop failure is a bug.
@@ -811,14 +839,15 @@ void JobSystem::WorkerThreadMain(void* pParam)
 	SetCurrentWorkerIndex(invalidWorkerIndex);
 }
 
-// Start routine of all pool fibers. It never returns.
+// Runs the worker loop on a pool fiber. It is the start routine of all pool fibers. It never returns.
 void JobSystem::FiberMain(void* pParam)
 {
 	JobSystem* pJobSystem = static_cast<JobSystem*>(pParam);
 	pJobSystem->RunWorkerLoop();
 }
 
-// Worker loop. Order: the switch action, a ready fiber, then a new job.
+// Finds work for the current worker and does it, until Release() asks the workers to stop.
+// Order: the switch action, a ready fiber, then a new job.
 // A fiber can stop in this loop and resume later on a different worker. Because of this, each step reads the worker index again.
 // With no work, the worker spins for workerIdleSpinCount loops, because a new job often comes soon. Then it sleeps.
 void JobSystem::RunWorkerLoop()
@@ -1033,13 +1062,14 @@ void JobSystem::FinishJob(JobCounter* pCounter)
 	}
 }
 
-// True if the job queue or the ready queue has an item. A snapshot: other workers can take the item first.
+// Tells if the job queue or the ready queue has an item. A snapshot: other workers can take the item first.
 b8 JobSystem::HasWork() const
 {
 	return !m_readyFibers.IsEmpty() || !m_jobQueue.IsEmpty();
 }
 
-// Sleeps until WakeWorkers() or Release() changes m_wakeEpoch.
+// Puts this worker to sleep while there is no work, so that it does not use the CPU.
+// It sleeps until WakeWorkers() or Release() changes m_wakeEpoch.
 // The worker counts itself as asleep, then checks for work one more time. WakeWorkers() pushes, then reads the count.
 // The two seq_cst fences make sure that at least one side sees the other, so no wake-up is lost.
 // A wake-up with no work for this worker is possible. The worker loop then spins and sleeps again.
@@ -1083,7 +1113,7 @@ void JobSystem::WakeWorkers(const u32 wakeCount)
 	}
 }
 
-// Takes the next fiber for a wait: a free fiber first, then a ready fiber.
+// Gets the fiber that this worker runs while the current job waits: a free fiber first, then a ready fiber.
 // A ready fiber continues its own job after the switch, and it does the switch action of this worker.
 // If both queues are empty, it logs one time and spins. Jobs on other workers can free or ready a fiber.
 // Returns invalidFiberIndex if the wait is done while it spins. Then the job needs no other fiber.
@@ -1163,7 +1193,7 @@ u32 JobSystem::AcquireNextFiber(const FiberWaitTarget& waitTarget, b8& isReadyFi
 	}
 }
 
-// Adds this worker to the workers that wait for a fiber.
+// Counts this worker as a worker that waits for a fiber. IsFiberPoolDeadlocked() reads this count.
 // The new epoch makes the earlier checks of the other workers not valid, because this worker possibly ended their waits.
 void JobSystem::EnterFiberWait()
 {
@@ -1171,7 +1201,7 @@ void JobSystem::EnterFiberWait()
 	m_fiberWaitEpoch.fetch_add(1);
 }
 
-// True if the counter reached its target or the job mutex is unlocked
+// Tells if a wait can end: the counter reached its target, or the job mutex is unlocked.
 b8 JobSystem::IsWaitDone(const FiberWaitTarget& waitTarget) const
 {
 	if (waitTarget.m_pCounter)
@@ -1197,7 +1227,7 @@ void JobSystem::ReturnNextFiber(const u32 fiberIndex, const b8 isReadyFiber)
 	WakeWorkers(1);
 }
 
-// True if no job can continue: all workers wait for a fiber, and each found no fiber and no end of its wait in this epoch.
+// Tells if no job can continue: all workers wait for a fiber, and each found no fiber and no end of its wait in this epoch.
 // The epoch changes when a worker starts to wait. So all checks of the current epoch are later than the last work of each worker.
 // A thread outside the job system can also end a wait, if it holds a job mutex. Then this is not a deadlock.
 // The epoch read at the end makes sure that no worker left and came back during the checks.
@@ -1219,7 +1249,7 @@ b8 JobSystem::IsFiberPoolDeadlocked(const u64 fiberWaitEpoch) const
 	return m_fiberWaitWorkerCount.load() == m_workerThreadCount && m_threadLockCount.load() == 0 && m_fiberWaitEpoch.load() == fiberWaitEpoch;
 }
 
-// Puts the fiber back in the free fiber queue. Fails only if the index is not valid.
+// Puts a fiber back in the free fiber queue, so that a different job can use it. Fails only if the index is not valid.
 b8 JobSystem::ReleaseFiberToPool(const u32 fiberIndex)
 {
 	if (fiberIndex >= m_fiberCount)
@@ -1239,7 +1269,7 @@ b8 JobSystem::ReleaseFiberToPool(const u32 fiberIndex)
 	return true;
 }
 
-// Pushes an index to a pool queue. A pool queue can hold all its items, so the push cannot fail.
+// Pushes the index of a fiber or a counter to its queue. The queue can hold all its items, so the push cannot fail.
 // A failure means that an index is in the queue two times. Then a fiber or a counter is used two times, so the function logs and aborts.
 void JobSystem::PushToPool(MpmcQueue<u32>& poolQueue, const u32 index)
 {
@@ -1457,7 +1487,7 @@ b8 JobSystem::WaitForWorkerStart()
 	return m_startFailCount.load(std::memory_order_acquire) == 0;
 }
 
-// Each worker thread calls it one time, before its first job
+// Tells Initialize() if this worker started. Each worker thread calls it one time, before its first job.
 void JobSystem::ReportWorkerStart(const b8 isStarted)
 {
 	if (!isStarted)

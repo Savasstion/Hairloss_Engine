@@ -1,17 +1,19 @@
 #include "allocatorIncludes.h"
 
-// No buffer until Initialize. An allocation before Initialize aborts and does not use the CRT heap.
+// Makes an allocator with no buffer. An allocation before Initialize aborts and does not use the CRT heap.
 CpuHeapBumpAllocator::CpuHeapBumpAllocator()
 	: m_monotonicResource(GetNoGrowthMemoryResource()), m_lockedResource(&m_monotonicResource)
 {
 	CpuHeapBumpAllocator::Clear();
 }
 
+// Releases the allocator through Release()
 CpuHeapBumpAllocator::~CpuHeapBumpAllocator()
 {
 	CpuHeapBumpAllocator::Release();
 }
 
+// Sets the base members to their empty values and sets the allocator type to MONOTONIC. Frees nothing.
 b8 CpuHeapBumpAllocator::Clear()
 {
 	CpuHeapAllocator::Clear();
@@ -35,7 +37,7 @@ b8 CpuHeapBumpAllocator::Release()
 	return true;
 }
 
-// Moves back to the start of the heap
+// Frees all allocations at the same time: the next allocation starts at the start of the heap again.
 // After this, all allocations are invalid and their destructors do not run. Use it for per-frame data.
 // Fails and changes nothing if the heap has live subheaps.
 b8 CpuHeapBumpAllocator::Reset()
@@ -51,12 +53,13 @@ b8 CpuHeapBumpAllocator::Reset()
 	return true;
 }
 
+// Returns the monotonic resource with its lock. Many threads can use it at the same time.
 std::pmr::memory_resource* CpuHeapBumpAllocator::GetMemoryResource()
 {
 	return &m_lockedResource;
 }
 
-// Makes the monotonic resource over the full heap. Only CpuHeap calls this function.
+// Connects the allocator to the heap: makes the monotonic resource over the full heap. Only CpuHeap calls this function.
 b8 CpuHeapBumpAllocator::Initialize(CpuHeap* pCpuHeap)
 {
 	if (!BeginInitialize(pCpuHeap))
@@ -70,7 +73,8 @@ b8 CpuHeapBumpAllocator::Initialize(CpuHeap* pCpuHeap)
 	return true;
 }
 
-// The resource gets its buffer only at construction. For this reason, this function makes it again in place. nullptr = no buffer.
+// Makes the monotonic resource again over pBuffer, with no allocations. nullptr = no buffer.
+// The resource gets its buffer only at construction. For this reason, the function destroys it and constructs it in place.
 void CpuHeapBumpAllocator::RebuildResource(std::byte* pBuffer, const size_t sizeInBytes)
 {
 	std::destroy_at(&m_monotonicResource);

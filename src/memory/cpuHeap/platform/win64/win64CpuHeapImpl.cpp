@@ -2,16 +2,19 @@
 
 #if defined(OS_WINDOWS) && defined(HW_X64)
 
+// Makes an impl with no memory
 CpuHeapImpl::CpuHeapImpl()
 {
 	Clear();
 }
 
+// Releases the memory through Release()
 CpuHeapImpl::~CpuHeapImpl()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 CpuHeapImpl::Clear()
 {
 	m_pBase			= nullptr;
@@ -45,7 +48,7 @@ b8 CpuHeapImpl::Release()
 	return isReleased;
 }
 
-// Reserves and commits desc.m_capacityInBytes with VirtualAlloc.
+// Gets the heap memory from the OS: reserves and commits desc.m_capacityInBytes with VirtualAlloc.
 // The base always aligns to the allocation granularity (64 KB). The function only checks m_alignmentInBytes.
 // 0 means the granularity. Other values must be a power of two that is not larger than the granularity.
 // Fails if the heap is already allocated or the capacity is 0.
@@ -117,16 +120,19 @@ b8 CpuHeapImpl::AllocateHeap(const CpuHeapCreationDesc& desc)
 	return true;
 }
 
+// Returns the address of the first byte of the memory. Returns nullptr if there is no memory.
 std::byte* CpuHeapImpl::GetBasePointer() const
 {
 	return m_pBase;
 }
 
+// Returns the size of the memory in bytes
 u64 CpuHeapImpl::GetCapacity() const
 {
 	return m_capacity;
 }
 
+// Tells if the impl has memory from the OS
 b8 CpuHeapImpl::IsAllocated() const
 {
 	return m_isAllocated;

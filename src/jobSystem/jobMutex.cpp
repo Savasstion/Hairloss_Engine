@@ -1,15 +1,18 @@
 #include "jobSystemIncludes.h"
 
+// Makes an unlocked mutex with no waiters
 JobMutex::JobMutex()
 {
 	Clear();
 }
 
+// Releases the mutex through Release()
 JobMutex::~JobMutex()
 {
 	Release();
 }
 
+// Sets the mutex to unlocked and removes all waiters from its wait list. It does not resume them.
 b8 JobMutex::Clear()
 {
 	m_lockState.store(0, std::memory_order_relaxed);
@@ -21,8 +24,9 @@ b8 JobMutex::Clear()
 	return true;
 }
 
-// Logs an error if a job holds the mutex or waits for it. Then it clears the mutex.
-// It frees nothing. The fibers on the wait list are lost.
+// Clears the mutex at the end of its life. The mutex owns no resources.
+// Fails and logs an error if a job holds the mutex or waits for it. It clears the mutex in both cases.
+// The fibers on the wait list are then lost.
 b8 JobMutex::Release()
 {
 	m_lock.Lock();
@@ -46,7 +50,7 @@ b8 JobMutex::Release()
 	return true;
 }
 
-// A snapshot: a different job can lock or unlock it immediately after
+// Tells if a job or a thread holds the mutex. A snapshot: a different job can lock or unlock it immediately after.
 b8 JobMutex::IsLocked() const
 {
 	return m_lockState.load(std::memory_order_acquire) != 0;

@@ -1,15 +1,18 @@
 #include "allocatorIncludes.h"
 
+// Makes an allocator with no heap. It cannot allocate until Initialize().
 CpuHeapAllocator::CpuHeapAllocator()
 {
 	CpuHeapAllocator::Clear();
 }
 
+// Releases the base state. The destructor of the subclass releases the resource before.
 CpuHeapAllocator::~CpuHeapAllocator()
 {
 	CpuHeapAllocator::Release();
 }
 
+// Sets all base members to their empty values. Frees nothing.
 b8 CpuHeapAllocator::Clear()
 {
 	m_pCpuHeap		= nullptr;
@@ -19,7 +22,7 @@ b8 CpuHeapAllocator::Clear()
 	return true;
 }
 
-// Clears only the base state. Subclasses override this function to release their resource first.
+// Disconnects the allocator from its heap. Subclasses override this function to release their resource first.
 b8 CpuHeapAllocator::Release()
 {
 	CpuHeapAllocator::Clear();
@@ -33,8 +36,8 @@ std::pmr::polymorphic_allocator<std::byte> CpuHeapAllocator::GetPolymorphicAlloc
 	return std::pmr::polymorphic_allocator<std::byte>(GetMemoryResource());
 }
 
-// The first step of each subclass Initialize. Validates the heap and keeps it.
-// Fails if the allocator is already initialized or the heap is not allocated. Then the subclass makes its resource.
+// Validates the heap and keeps it. Each subclass Initialize() calls it first, then makes its resource.
+// Fails if the allocator is already initialized or the heap is not allocated.
 b8 CpuHeapAllocator::BeginInitialize(CpuHeap* pCpuHeap)
 {
 	if (m_isInitialized)
@@ -62,8 +65,9 @@ b8 CpuHeapAllocator::BeginInitialize(CpuHeap* pCpuHeap)
 	return true;
 }
 
-// Logs with the name of the caller if the allocator is not initialized.
-// This function is in the .cpp file because of the include order. It lets the NewObject and DeleteObject templates log.
+// Tells if the allocator has a heap that it can use. Functions that allocate, free or reset call it first.
+// If not, it logs an error with the name of the caller.
+// It is in the .cpp file because of the include order: templates in the header cannot log.
 b8 CpuHeapAllocator::CheckInitialized(const char* pCallerName) const
 {
 	if (!m_isInitialized)
@@ -79,7 +83,9 @@ b8 CpuHeapAllocator::CheckInitialized(const char* pCallerName) const
 	return true;
 }
 
-// Checks that an array count is 1 to maxCount. NewArray and DeleteArray call it, because templates in the header cannot log.
+// Tells if an array count is 1 to maxCount. This stops empty arrays and an overflow of the size in bytes.
+// If not, it logs an error with the name of the caller.
+// NewArray and DeleteArray call it, because templates in the header cannot log.
 b8 CpuHeapAllocator::CheckArrayCount(const char* pCallerName, const size_t count, const size_t maxCount) const
 {
 	if (count == 0 || count > maxCount)
@@ -97,7 +103,8 @@ b8 CpuHeapAllocator::CheckArrayCount(const char* pCallerName, const size_t count
 	return true;
 }
 
-// Checks that the heap has no live subheaps. A reset gives their memory to other objects, so each subclass Reset calls it first.
+// Tells if the heap has no live subheaps, so that a reset is safe. A reset gives the memory of live subheaps to other objects.
+// If not, it logs an error with the name of the caller. Each subclass Reset() calls it first.
 // The allocator must be initialized.
 b8 CpuHeapAllocator::CheckNoSubheaps(const char* pCallerName) const
 {
@@ -115,4 +122,14 @@ b8 CpuHeapAllocator::CheckNoSubheaps(const char* pCallerName) const
 	}
 
 	return true;
+}
+
+// Tells the user that a delete got a nullptr, which is usually a mistake. It logs a warning with the name of the caller.
+// DeleteObject and DeleteArray call it, because templates in the header cannot log.
+void CpuHeapAllocator::LogNothingToDelete(const char* pCallerName) const
+{
+	DebugLogWarning(
+		"{}: The pointer is nullptr, nothing to delete",
+		pCallerName
+	);
 }

@@ -19,11 +19,13 @@ public:
 	std::atomic<u32> m_count;	// written under m_lock
 	AdaptiveLock m_lock;
 
+	// Makes a queue with no items and no capacity. Call Initialize() before the first push.
 	MpmcQueue()
 	{
 		Clear();
 	}
 
+	// Releases the queue through Release()
 	~MpmcQueue()
 	{
 		Release();
@@ -32,6 +34,7 @@ public:
 	MpmcQueue(const MpmcQueue&) = delete;
 	MpmcQueue& operator=(const MpmcQueue&) = delete;
 
+	// Sets all members to their empty values. Frees nothing.
 	b8 Clear()
 	{
 		m_pAllocator	= nullptr;
@@ -44,6 +47,7 @@ public:
 		return true;
 	}
 
+	// Destroys all items and frees the ring buffer. Call it only when no other thread uses the queue.
 	b8 Release()
 	{
 		b8 isReleased = true;
@@ -65,6 +69,7 @@ public:
 		return isReleased;
 	}
 
+	// Allocates the ring buffer for capacity items. Fails if the queue is already initialized.
 	b8 Initialize(CpuHeapAllocator* pAllocator, const u32 capacity)
 	{
 		if (m_pItems || !pAllocator || capacity == 0)
@@ -96,6 +101,7 @@ public:
 		return true;
 	}
 
+	// Adds a copy of value at the end of the queue. Returns false if the queue is full.
 	b8 TryPush(const T& value)
 	{
 		m_lock.Lock();
@@ -116,6 +122,7 @@ public:
 		return true;
 	}
 
+	// Removes the oldest item and writes it to outValue. Returns false if the queue is empty.
 	b8 TryPop(T& outValue)
 	{
 		m_lock.Lock();
@@ -137,16 +144,19 @@ public:
 		return true;
 	}
 
+	// Tells if the queue has no items. A snapshot: a different thread can change the queue immediately after.
 	b8 IsEmpty() const
 	{
 		return m_count.load(std::memory_order_relaxed) == 0;
 	}
 
+	// Returns the number of items in the queue. A snapshot, as for IsEmpty().
 	u32 GetCount() const
 	{
 		return m_count.load(std::memory_order_relaxed);
 	}
 
+	// Returns the maximum number of items
 	u32 GetCapacity() const
 	{
 		return m_capacity;

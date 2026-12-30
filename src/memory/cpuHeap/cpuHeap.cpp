@@ -1,6 +1,6 @@
 #include "cpuHeapIncludes.h"
 
-// Creates the platform impl with CRT new, because the heap cannot allocate itself.
+// Makes an empty heap. It creates the platform impl with CRT new, because the heap cannot allocate itself.
 // It allocates no memory. To allocate memory, call AllocateHeap(). To make a subheap, call CreateSubheap() on the parent.
 CpuHeap::CpuHeap()
 {
@@ -9,11 +9,13 @@ CpuHeap::CpuHeap()
 	m_pCpuHeapImpl = new CpuHeapImpl();
 }
 
+// Releases the heap through Release()
 CpuHeap::~CpuHeap()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 CpuHeap::Clear()
 {
 	m_pCpuHeapImpl	= nullptr;
@@ -28,7 +30,7 @@ b8 CpuHeap::Clear()
 	return true;
 }
 
-// Deletes the allocator, frees the memory, then deletes the impl
+// Gives all memory of the heap back. It deletes the allocator, frees the memory, then deletes the impl.
 // Fails and changes nothing if the heap has live subheaps. If the destructor calls it then, the memory leaks.
 // The destructors of objects in the heap do not run. Before you call it, use DeleteObject on objects that own resources outside the heap.
 // After this, you cannot allocate the heap again. Pointers into the heap and to its allocator become dangling pointers.
@@ -252,19 +254,20 @@ CpuHeap* CpuHeap::CreateSubheap(const CpuHeapCreationDesc& desc)
 }
 
 // Releases the subheap, frees its CpuHeap object and sets the pointer to nullptr.
-// Fails and changes nothing if the pointer is nullptr, if this heap is not the parent, or if the subheap has live subheaps.
+// If the pointer is already nullptr, it logs a warning and returns true.
+// Fails and changes nothing if this heap is not the parent, or if the subheap has live subheaps.
 // The destructors of objects in the subheap do not run. The rules of Release() apply.
 b8 CpuHeap::DeleteSubheap(CpuHeap*& pSubheap)
 {
 	if (!pSubheap)
 	{
-		DebugLogError(
-			"{}: Heap \"{}\": the subheap pointer is nullptr",
+		DebugLogWarning(
+			"{}: Heap \"{}\": the subheap pointer is nullptr, nothing to delete",
 			__FUNCTION__,
 			GetName()
 		);
 
-		return false;
+		return true;
 	}
 
 	if (pSubheap->m_pParentHeap != this)
@@ -287,36 +290,43 @@ b8 CpuHeap::DeleteSubheap(CpuHeap*& pSubheap)
 	return m_pAllocator->DeleteObject(pSubheap);
 }
 
+// Returns the address of the first byte of the heap. Returns nullptr if the heap is not allocated.
 std::byte* CpuHeap::GetBasePointer() const
 {
 	return m_pBase;
 }
 
+// Returns the full size of the heap in bytes, not the free size
 u64 CpuHeap::GetCapacity() const
 {
 	return m_capacity;
 }
 
+// Tells if the heap has memory
 b8 CpuHeap::IsAllocated() const
 {
 	return m_pBase != nullptr;
 }
 
+// Returns the allocator of the heap. Use it to create and delete all objects in the heap.
 CpuHeapAllocator* CpuHeap::GetAllocator() const
 {
 	return m_pAllocator;
 }
 
+// Returns the name that identifies the heap in the logs
 const char* CpuHeap::GetName() const
 {
 	return m_name;
 }
 
+// Returns the heap that this subheap is in. Returns nullptr for a root heap.
 CpuHeap* CpuHeap::GetParentHeap() const
 {
 	return m_pParentHeap;
 }
 
+// Returns the number of live subheaps. Only direct subheaps count, not the subheaps of a subheap.
 u32 CpuHeap::GetSubheapCount() const
 {
 	return m_subheapCount.load(std::memory_order_acquire);
@@ -401,7 +411,8 @@ b8 CpuHeap::CreateAllocator(const AllocatorType allocatorType)
 	return true;
 }
 
-// Copies the name, so that the caller does not need to keep it. nullptr selects pDefaultCpuHeapName.
+// Sets the name that identifies the heap in the logs.
+// It copies the name, so that the caller does not need to keep it. nullptr selects pDefaultCpuHeapName.
 void CpuHeap::SetName(const char* pName)
 {
 	const std::string_view name	= pName ? pName : pDefaultCpuHeapName;

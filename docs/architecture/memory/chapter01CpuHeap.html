@@ -102,7 +102,7 @@ heap.DeleteSubheap(pLevelHeap);	<span class="c">// pLevelHeap is nullptr after t
 				<li>CpuHeap DeleteSubheap Gives The Memory Back: the blocks of the parent merge again</li>
 				<li>CpuHeap Refuses Release And Reset With Live Subheaps: the two heaps continue to work</li>
 				<li>CpuHeap CreateSubheap Rejects Invalid Input: each failure gives its memory back</li>
-				<li>CpuHeap DeleteSubheap Accepts Only Its Own Subheaps: it refuses <code>nullptr</code>, a subheap of a different parent, a root heap and a second delete</li>
+				<li>CpuHeap DeleteSubheap Accepts Only Its Own Subheaps: it refuses a subheap of a different parent and a root heap. A <code>nullptr</code> and a second delete do nothing.</li>
 				<li>CpuHeap Subheaps Can Have Subheaps: the inner subheap goes first</li>
 				<li>CpuHeap Creates And Deletes Subheaps On Many Threads: no block has two owners</li>
 			</ul>
@@ -124,7 +124,7 @@ heap.DeleteSubheap(pLevelHeap);	<span class="c">// pLevelHeap is nullptr after t
 				<tr><td><code>CreateSubheap</code> on a heap that is not allocated, or with an allocator that it cannot create</td><td>It logs and returns <code>nullptr</code>. The parent keeps no memory for the subheap.</td></tr>
 				<tr><td><code>CreateSubheap</code> when the parent does not have sufficient free memory</td><td>It logs and aborts, as for <a href="chapter03MemoryResources.html#nogrowth">all allocations</a>.</td></tr>
 				<tr><td><code>Release()</code> or <code>Reset()</code> with live subheaps</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
-				<tr><td><code>DeleteSubheap</code> with <code>nullptr</code></td><td>It logs and returns <code>false</code>, because a <code>nullptr</code> here is an error of the caller. <code>DeleteObject</code> is different: it accepts <code>nullptr</code>.</td></tr>
+				<tr><td><code>DeleteSubheap</code> with <code>nullptr</code></td><td>It logs a debug warning and returns <code>true</code>, because there is nothing to delete.</td></tr>
 				<tr><td><code>DeleteSubheap</code> on a heap with a different parent, or with live subheaps</td><td>It logs and returns <code>false</code>. The heap does not change.</td></tr>
 			</tbody>
 		</table></div>

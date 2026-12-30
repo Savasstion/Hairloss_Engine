@@ -3,16 +3,19 @@
 // A freed block must hold a FreeListNode. Each block holds a header at minimum.
 static_assert(sizeof(FreeListAllocationHeader) >= sizeof(FreeListNode), "A freed block must fit a FreeListNode");
 
+// Makes a free list with no buffer. Call Initialize() before the first allocation.
 FreeListMemoryResource::FreeListMemoryResource()
 {
 	Clear();
 }
 
+// Releases the free list through Release()
 FreeListMemoryResource::~FreeListMemoryResource()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 FreeListMemoryResource::Clear()
 {
 	m_pBase				= nullptr;
@@ -23,7 +26,7 @@ b8 FreeListMemoryResource::Clear()
 	return true;
 }
 
-// Removes the link to the buffer. The owner of the buffer frees it.
+// Disconnects the free list from its buffer. The owner of the buffer frees it.
 b8 FreeListMemoryResource::Release()
 {
 	Clear();
@@ -31,7 +34,7 @@ b8 FreeListMemoryResource::Release()
 	return true;
 }
 
-// Uses a buffer that it does not own and makes it one free block.
+// Prepares the free list over a buffer that it does not own. The full buffer becomes one free block.
 // pBuffer must align to alignof(FreeListNode). It must hold one FreeListNode or more.
 // pUpstream gets the requests that do not fit. For heaps, it is NoGrowth, which aborts.
 b8 FreeListMemoryResource::Initialize(std::byte* pBuffer, const size_t sizeInBytes, std::pmr::memory_resource* pUpstream)
@@ -65,7 +68,7 @@ b8 FreeListMemoryResource::Initialize(std::byte* pBuffer, const size_t sizeInByt
 	return Reset();
 }
 
-// Makes the full buffer one free block again
+// Frees all allocations at the same time: the full buffer becomes one free block again.
 // After this, all allocations are invalid and their destructors do not run.
 b8 FreeListMemoryResource::Reset()
 {
@@ -108,7 +111,7 @@ size_t FreeListMemoryResource::GetFreeBlockCount() const
 	return blockCount;
 }
 
-// Best fit: finds the smallest free block that holds the header, the padding and the data. Cost: O(free blocks).
+// Allocates from the smallest free block that holds the header, the padding and the data (best fit). Cost: O(free blocks).
 // If the part that is left can hold a free node, it becomes a new free block. If not, the function gives the full block.
 // If no block fits, it logs the free bytes and the block count. Then the upstream aborts.
 void* FreeListMemoryResource::do_allocate(size_t sizeInBytes, size_t alignmentInBytes)
@@ -198,7 +201,7 @@ void* FreeListMemoryResource::do_allocate(size_t sizeInBytes, size_t alignmentIn
 	return pUser;
 }
 
-// Puts the block in address order and merges it with the free blocks next to it. Cost: O(free blocks).
+// Frees a block: puts it in address order and merges it with the free blocks next to it. Cost: O(free blocks).
 // The function ignores the size and the alignment. The header holds the necessary data.
 // It logs and ignores pointers from other resources, corrupt headers and blocks that are already free. This check is not complete.
 void FreeListMemoryResource::do_deallocate(void* pData, size_t, size_t)
@@ -280,7 +283,7 @@ void FreeListMemoryResource::do_deallocate(void* pData, size_t, size_t)
 	}
 }
 
-// Equal only to itself. Containers on different heaps do not share memory.
+// Tells if the two resources are the same object. Containers on different heaps do not share memory.
 bool FreeListMemoryResource::do_is_equal(const std::pmr::memory_resource& other) const noexcept
 {
 	return this == &other;

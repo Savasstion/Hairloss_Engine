@@ -1,16 +1,19 @@
 #include "allocatorIncludes.h"
 
+// Makes an allocator with no buffer. It cannot allocate until Initialize().
 CpuHeapFreeListAllocator::CpuHeapFreeListAllocator()
 	: m_lockedResource(&m_freeListResource)
 {
 	CpuHeapFreeListAllocator::Clear();
 }
 
+// Releases the allocator through Release()
 CpuHeapFreeListAllocator::~CpuHeapFreeListAllocator()
 {
 	CpuHeapFreeListAllocator::Release();
 }
 
+// Sets the base members to their empty values and sets the allocator type to FREE_LIST. Frees nothing.
 b8 CpuHeapFreeListAllocator::Clear()
 {
 	CpuHeapAllocator::Clear();
@@ -34,7 +37,7 @@ b8 CpuHeapFreeListAllocator::Release()
 	return true;
 }
 
-// Makes the full heap one free block again
+// Frees all allocations at the same time: the full heap becomes one free block again.
 // After this, all allocations are invalid and their destructors do not run.
 // Fails and changes nothing if the heap has live subheaps.
 b8 CpuHeapFreeListAllocator::Reset()
@@ -47,12 +50,13 @@ b8 CpuHeapFreeListAllocator::Reset()
 	return m_freeListResource.Reset();
 }
 
+// Returns the free list resource with its lock. Many threads can use it at the same time.
 std::pmr::memory_resource* CpuHeapFreeListAllocator::GetMemoryResource()
 {
 	return &m_lockedResource;
 }
 
-// Makes the free list over the full heap. Only CpuHeap calls this function.
+// Connects the allocator to the heap: makes the free list over the full heap. Only CpuHeap calls this function.
 // If it fails, it sets the heap pointer to nullptr again.
 b8 CpuHeapFreeListAllocator::Initialize(CpuHeap* pCpuHeap)
 {

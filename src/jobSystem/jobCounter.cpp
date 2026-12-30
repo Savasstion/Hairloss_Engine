@@ -1,10 +1,12 @@
 #include "jobSystemIncludes.h"
 
+// Makes a counter with the value 0 and no waiters
 JobCounter::JobCounter()
 {
 	Clear();
 }
 
+// Releases the counter through Release()
 JobCounter::~JobCounter()
 {
 	Release();
@@ -21,6 +23,7 @@ b8 JobCounter::Clear()
 	return true;
 }
 
+// Clears the counter. The counter owns no resources.
 b8 JobCounter::Release()
 {
 	Clear();
@@ -28,6 +31,7 @@ b8 JobCounter::Release()
 	return true;
 }
 
+// Returns the number of jobs that are not finished. A snapshot: a job can finish immediately after.
 u32 JobCounter::GetValue() const
 {
 	return m_value.load(std::memory_order_acquire);

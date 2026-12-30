@@ -2,6 +2,7 @@
 
 #if defined(OS_WINDOWS) && defined(HW_X64)
 
+// Makes an impl with no window. To create the window, call CreateAppWindow().
 WindowImpl::WindowImpl()
 {
 	DebugLog(
@@ -12,6 +13,7 @@ WindowImpl::WindowImpl()
 	Clear();
 }
 
+// Releases the window through Release()
 WindowImpl::~WindowImpl()
 {
 	DebugLog(
@@ -22,6 +24,7 @@ WindowImpl::~WindowImpl()
 	Release();
 }
 
+// Sets all members to their empty values. Destroys nothing.
 b8 WindowImpl::Clear()
 {
 	m_width		= 0;

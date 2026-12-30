@@ -28,11 +28,13 @@ Window::Window(CpuHeapAllocator* pAllocator)
 	}
 }
 
+// Releases the window through Release()
 Window::~Window()
 {
 	Release();
 }
 
+// Sets all members to their empty values. Frees nothing.
 b8 Window::Clear()
 {
 	m_pAllocator	= nullptr;
@@ -41,7 +43,7 @@ b8 Window::Clear()
 	return true;
 }
 
-// Deletes the WindowImpl. The WindowImpl destructor destroys the SDL window.
+// Closes the window and frees its impl. The WindowImpl destructor destroys the SDL window.
 // Call it before you release the heap of the allocator. If not, the SDL window leaks.
 b8 Window::Release()
 {

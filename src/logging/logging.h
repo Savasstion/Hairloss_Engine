@@ -1,7 +1,7 @@
 #pragma once
 
 #pragma region NORMAL_LOGGING
-// Compile-time safe logging
+// Prints a message with the [LOG] tag. The compiler checks the format string.
 // Example use: Log("Hello {}! Meaning of life is {}.", "World", 42);
 template<typename... Args>
 void Log(std::format_string<Args...> fmtStr, Args&&... args)
@@ -13,7 +13,7 @@ void Log(std::format_string<Args...> fmtStr, Args&&... args)
 	std::println(fmtStr, std::forward<Args>(args)...);
 };
 
-// Compile-time safe warning logging
+// Prints a warning with the [WARNING] tag. The compiler checks the format string.
 // Example use: LogWarning("{}! 2 + 2 != {}.", "Oh no", 3);
 template<typename... Args>
 void LogWarning(std::format_string<Args...> fmtStr, Args&&... args)
@@ -25,7 +25,7 @@ void LogWarning(std::format_string<Args...> fmtStr, Args&&... args)
 	std::println(fmtStr, std::forward<Args>(args)...);
 };
 
-// Compile-time safe error logging
+// Prints an error with the [ERROR] tag. The compiler checks the format string.
 // Example use: LogError("{}! We divided by {}.", "OH NO", 0);
 template<typename... Args>
 void LogError(std::format_string<Args...> fmtStr, Args&&... args)
@@ -39,7 +39,7 @@ void LogError(std::format_string<Args...> fmtStr, Args&&... args)
 #pragma endregion	//	NORMAL_LOGGING
 
 #pragma region DEBUG_LOGGING
-// Compile-time safe logging, only in debug builds
+// Prints a message with the [DEBUG][LOG] tags. It does nothing in release builds. The compiler checks the format string.
 // Example use: DebugLog("Hello {}! Meaning of life is {}.", "World", 42);
 template<typename... Args>
 void DebugLog(std::format_string<Args...> fmtStr, Args&&... args)
@@ -53,7 +53,7 @@ void DebugLog(std::format_string<Args...> fmtStr, Args&&... args)
 #endif
 };
 
-// Compile-time safe warning logging, only in debug builds
+// Prints a warning with the [DEBUG][WARNING] tags. It does nothing in release builds. The compiler checks the format string.
 // Example use: DebugLogWarning("{}! 2 + 2 != {}.", "Oh no", 3);
 template<typename... Args>
 void DebugLogWarning(std::format_string<Args...> fmtStr, Args&&... args)
@@ -67,7 +67,7 @@ void DebugLogWarning(std::format_string<Args...> fmtStr, Args&&... args)
 #endif
 };
 
-// Compile-time safe error logging, only in debug builds
+// Prints an error with the [DEBUG][ERROR] tags. It does nothing in release builds. The compiler checks the format string.
 // Example use: DebugLogError("{}! We divided by {}.", "OH NO", 0);
 template<typename... Args>
 void DebugLogError(std::format_string<Args...> fmtStr, Args&&... args)

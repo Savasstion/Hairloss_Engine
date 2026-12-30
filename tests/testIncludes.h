@@ -16,19 +16,20 @@ struct TestCpuHeap
 {
 	CpuHeap m_cpuHeap;
 
-	// Fails the test during setup if it cannot allocate the heap
+	// Allocates the heap with the given size and allocator type. If this fails, the test fails.
 	TestCpuHeap(const u64 capacityInBytes, const AllocatorType allocatorType = AllocatorType::MONOTONIC)
 	{
 		REQUIRE(m_cpuHeap.AllocateHeap(CpuHeapCreationDesc{ capacityInBytes, 0, allocatorType, "Test heap" }));
 		REQUIRE(m_cpuHeap.GetAllocator() != nullptr);
 	}
 
-	// nullptr after m_cpuHeap.Release()
+	// Returns the allocator of the heap. Returns nullptr after m_cpuHeap.Release().
 	CpuHeapAllocator* GetAllocator() const
 	{
 		return m_cpuHeap.GetAllocator();
 	}
 
+	// Tells if an address is in the memory of the heap
 	b8 IsInHeap(const void* pData) const
 	{
 		const std::byte* pBase = m_cpuHeap.GetBasePointer();

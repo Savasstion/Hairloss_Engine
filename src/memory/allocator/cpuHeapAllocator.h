@@ -3,10 +3,14 @@
 // Abstract base class. Each subclass owns a concrete pmr resource over a CpuHeap.
 // m_pCpuHeap: not owned
 // m_allocatorType: set by the subclass
-// Initialize(): only CpuHeap calls it, through the friend declaration
-// CheckInitialized(): logs if the allocator is not initialized
-// CheckArrayCount(): logs if an array count is 0 or too large
-// CheckNoSubheaps(): logs if the heap has live subheaps. Each Reset() calls it.
+// Initialize(): connects the allocator to its heap. Only CpuHeap calls it, through the friend declaration.
+// BeginInitialize(): does the part of Initialize() that is the same for all subclasses
+// CheckInitialized(): tells if the allocator has a heap that it can use
+// CheckArrayCount(): tells if an array count is above 0 and small enough that its size in bytes does not overflow
+// CheckNoSubheaps(): tells if a reset is safe. A reset gives the memory of live subheaps to other objects.
+// LogNothingToDelete(): tells the user that a delete got a nullptr
+// Check functions: if the result is false, they log an error with the name of the caller
+// DeleteObject(), DeleteArray(): a nullptr is not a failure. They log a warning and return true.
 // Example use: Window* pWindow = pAllocator->NewObject<Window>(pAllocator);
 class CpuHeapAllocator
 {
@@ -24,7 +28,7 @@ public:
 	b8 Clear();
 	virtual b8 Release();
 
-	// The concrete resource of the subclass, for std::pmr containers
+	// Returns the pmr resource that allocates from the heap. Use it for std::pmr containers.
 	virtual std::pmr::memory_resource* GetMemoryResource() = 0;
 	std::pmr::polymorphic_allocator<std::byte> GetPolymorphicAllocator();
 
@@ -52,6 +56,8 @@ public:
 
 		if (!pObject)
 		{
+			LogNothingToDelete(__FUNCTION__);
+
 			return true;
 		}
 
@@ -98,6 +104,8 @@ public:
 
 		if (!pArray)
 		{
+			LogNothingToDelete(__FUNCTION__);
+
 			return true;
 		}
 
@@ -131,4 +139,5 @@ protected:
 	b8 CheckInitialized(const char* pCallerName) const;
 	b8 CheckArrayCount(const char* pCallerName, const size_t count, const size_t maxCount) const;
 	b8 CheckNoSubheaps(const char* pCallerName) const;
+	void LogNothingToDelete(const char* pCallerName) const;
 };
