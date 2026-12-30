@@ -6,7 +6,8 @@
 #include <SDL3/SDL_main.h>
 
 // Starts the app: creates all systems and gives AppState to SDL through ppAppState. SDL calls it one time.
-// Order: SDL video, app heap and its allocator, window, renderer
+// Order: SDL video, app heap, job system heap, job system, window heap, window, renderer
+// The job system locks this thread to the first available core.
 // If a step fails, it returns SDL_APP_FAILURE. SDL then calls SDL_AppQuit, which releases all resources.
 SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 {
@@ -38,9 +39,44 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 	if (!appHeap.AllocateHeap(cpuHeapDesc))
 		return SDL_APP_FAILURE;
 
-	CpuHeapAllocator* pAppAllocator = appHeap.GetAllocator();
+	// Job system heap creation
+	CpuHeapCreationDesc jobSystemHeapDesc
+	{
+		defaultJobSystemHeapCapacityInBytes,
+		0,
+		AllocatorType::MONOTONIC,
+		pDefaultJobSystemHeapName
+	};
+
+	pState->m_pJobSystemHeap = appHeap.CreateSubheap(jobSystemHeapDesc);
+	if (!pState->m_pJobSystemHeap)
+		return SDL_APP_FAILURE;
+
+	// Job system creation
+	CpuHeapAllocator* pJobSystemAllocator = pState->m_pJobSystemHeap->GetAllocator();
+	pState->m_pJobSystem = pJobSystemAllocator->NewObject<JobSystem>(pJobSystemAllocator);
+	if (!pState->m_pJobSystem)
+		return SDL_APP_FAILURE;
+
+	const b8 isJobSystemInitialized = pState->m_pJobSystem->Initialize(JobSystemCreationDesc{});
+	if (!isJobSystemInitialized)
+		return SDL_APP_FAILURE;
+
+	// Window heap creation
+	CpuHeapCreationDesc windowHeapDesc
+	{
+		defaultWindowHeapCapacityInBytes,
+		0,
+		AllocatorType::FREE_LIST,
+		pDefaultWindowHeapName
+	};
+
+	pState->m_pWindowHeap = appHeap.CreateSubheap(windowHeapDesc);
+	if (!pState->m_pWindowHeap)
+		return SDL_APP_FAILURE;
 
 	// App Window creation
+	CpuHeapAllocator* pWindowAllocator = pState->m_pWindowHeap->GetAllocator();
 	Window*& pAppWindow = pState->m_pWindow;
 	WindowCreationDesc windowDesc
 	{
@@ -49,7 +85,7 @@ SDL_AppResult SDL_AppInit(void** ppAppState, int, char**)
 		defaultWindowFlags
 	};
 
-	pAppWindow = pAppAllocator->NewObject<Window>(pAppAllocator);
+	pAppWindow = pWindowAllocator->NewObject<Window>(pWindowAllocator);
 	if (!pAppWindow)
 		return SDL_APP_FAILURE;
 
@@ -103,7 +139,8 @@ SDL_AppResult SDL_AppIterate(void* pAppState)
 }
 
 // Stops the app and releases all its resources. SDL calls it one time, also after SDL_AppInit fails.
-// Releases in the reverse order: the renderer, the engine objects, then the app heap. The app heap deletes its allocator.
+// Order: renderer, window, window heap, job system, job system heap, app heap. This is the reverse of SDL_AppInit.
+// The app heap is last, because it cannot release its memory while a subheap is live.
 // Each step checks for nullptr, because SDL_AppInit can stop before it completes all steps.
 void SDL_AppQuit(void* pAppState, SDL_AppResult)
 {
@@ -122,11 +159,26 @@ void SDL_AppQuit(void* pAppState, SDL_AppResult)
 			pState->m_pRenderer = nullptr;
 		}
 
-		// Engine objects before the heap, because the heap deletes its allocator
-		CpuHeapAllocator* pAppAllocator = pState->m_appHeap.GetAllocator();
-		if (pAppAllocator && pState->m_pWindow)
+		// Window before its heap
+		if (pState->m_pWindow)
 		{
-			pAppAllocator->DeleteObject(pState->m_pWindow);
+			pState->m_pWindowHeap->GetAllocator()->DeleteObject(pState->m_pWindow);
+		}
+
+		if (pState->m_pWindowHeap)
+		{
+			pState->m_appHeap.DeleteSubheap(pState->m_pWindowHeap);
+		}
+
+		// Job system before its heap
+		if (pState->m_pJobSystem)
+		{
+			pState->m_pJobSystemHeap->GetAllocator()->DeleteObject(pState->m_pJobSystem);
+		}
+
+		if (pState->m_pJobSystemHeap)
+		{
+			pState->m_appHeap.DeleteSubheap(pState->m_pJobSystemHeap);
 		}
 
 		// Root memory last

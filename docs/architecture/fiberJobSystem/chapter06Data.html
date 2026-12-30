@@ -26,7 +26,7 @@
 				<tr><td><code>defaultJobQueueCapacity</code></td><td class="n">4096</td><td>Jobs that can wait for a worker</td></tr>
 				<tr><td><code>defaultJobCounterCount</code></td><td class="n">1024</td><td>Counters in the pool</td></tr>
 				<tr><td><code>workerIdleSpinCount</code></td><td class="n">1024</td><td><code>CpuPause</code> loops before a worker sleeps (chapter 10)</td></tr>
-				<tr><td><code>defaultJobSystemHeapCapacityInBytes</code></td><td class="n">1 MiB</td><td>Capacity for the heap of the job system</td></tr>
+				<tr><td><code>defaultJobSystemHeapCapacityInBytes</code></td><td class="n">1 MiB</td><td>Capacity for the heap of the job system. In the app, this heap is a <a href="../app/index.html#heaps">subheap of the app heap</a>.</td></tr>
 			</tbody>
 		</table></div>
 		<p>The two invalid indices mark "no worker" and "no fiber". For example, the TLS worker index is <code>invalidWorkerIndex</code> on the main thread. The last fiber of a wait list has <code>invalidFiberIndex</code> as its next fiber.</p>

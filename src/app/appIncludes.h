@@ -2,6 +2,7 @@
 
 #include "../platformConfig/platformConfigIncludes.h"
 #include "../window/windowIncludes.h"
+#include "../jobSystem/jobSystemIncludes.h"
 
 #include "appDefines.h"
 #include "appTypes.h"

@@ -18,7 +18,7 @@
 	<div class="wrap">
 		<h2>Example: jobs in an app</h2>
 		<p>A job is a function with the <code>JobEntryPoint</code> signature. Its parameter points to the data of one job. This example app has 64 numbers. In each frame, its jobs multiply each number by 2.</p>
-		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. It was compiled and run on win64.</p>
+		<p class="note"><b>Example only.</b> This code is not in <code>src/</code>. Do not implement it. It shows how a system can use the public functions of <code>JobSystem</code>. It is not a design for <code>src/app/</code>. It was compiled and run on win64. The real app starts its job system in <code>SDL_AppInit</code>, in a subheap. See the <a href="../app/index.html#order">app module</a>.</p>
 		<div class="tbl"><table>
 			<thead><tr><th>Step</th><th>Where</th><th>Functions</th></tr></thead>
 			<tbody>

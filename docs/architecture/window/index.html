@@ -54,7 +54,7 @@
 		<h2>Files</h2>
 		<div class="tree"><pre>src/window/
 ├── windowIncludes.h                    <i>module Includes header, selects the platform impl</i>
-├── windowDefines.h                     <i>default title, size and SDL flags</i>
+├── windowDefines.h                     <i>default title, size, SDL flags and heap capacity</i>
 ├── windowTypes.h                       <i>WindowCreationDesc</i>
 ├── window.h / .cpp                     <i>Window, the abstraction</i>
 └── platform/win64/
@@ -117,6 +117,7 @@ pAllocator-&gt;DeleteObject(pWindow);</code></pre></div>
 		<ul>
 			<li>Initialize the SDL video subsystem before you call <code>CreateAppWindow</code>. The window does not do this.</li>
 			<li>The allocator must stay alive longer than the window.</li>
+			<li>The app gives the window its own subheap of <code>defaultWindowHeapCapacityInBytes</code> (64 KB). See the <a href="../app/index.html#heaps">memory layout of the app</a>.</li>
 			<li>Delete the window before you reset or release its heap. If not, the <code>SDL_Window</code> leaks. See <a href="../memory/chapter04Lifetimes.html">memory, chapter 4</a>.</li>
 			<li>Destroy the objects that use the native handle, for example the <code>SDL_Renderer</code>, before the window.</li>
 		</ul>

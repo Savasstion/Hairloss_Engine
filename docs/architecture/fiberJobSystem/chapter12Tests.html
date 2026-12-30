@@ -18,7 +18,7 @@
 	<div class="wrap">
 		<h2>Tests</h2>
 		<h3>win64</h3>
-		<p>The tests ran with MSVC on Windows 11, with 12 logical cores. All 67 cases of a normal run pass in Debug and in Release. The long runs below are from before the sum case, with 66 cases. In Release, 300 of 300 full runs passed, and 3000 of 3000 runs of the 11 wait and job mutex cases. 60 of 60 full runs in Debug and 60 of 60 runs of the job system cases on one core also passed. Four more checks ran one time: the app example of chapter 11, two fiber pool deadlocks that log and abort, and 20 s of job mutex use with an empty fiber pool.</p>
+		<p>The tests ran with MSVC on Windows 11, with 12 logical cores. All 76 cases of a normal run pass in Debug and in Release. The long runs below are from before the sum case, with 66 cases. In Release, 300 of 300 full runs passed, and 3000 of 3000 runs of the 11 wait and job mutex cases. 60 of 60 full runs in Debug and 60 of 60 runs of the job system cases on one core also passed. Four more checks ran one time: the app example of chapter 11, two fiber pool deadlocks that log and abort, and 20 s of job mutex use with an empty fiber pool.</p>
 		<h3>Linux test build</h3>
 		<p>The code first ran in a Linux test build, before it was in <code>src/</code>. That build had an earlier version of the deadlock check of <a href="chapter09Waiting.html#pool">chapter 9</a>, and it did not find the errors of that version. It used the same files with two Linux test impls: <code>ucontext</code> fibers and <code>pthread</code> threads with core masks. A small Catch2 copy ran the cases.</p>
 		<div class="tbl"><table>

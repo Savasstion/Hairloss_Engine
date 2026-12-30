@@ -20,12 +20,12 @@
 			<div class="figs">
 				<div><b>4</b><span>SDL callbacks: init, event, iterate, quit</span></div>
 				<div><b>1</b><span>static <code>AppState</code></span></div>
-				<div><b>1 MB</b><span>root heap, with a <code>FREE_LIST</code> allocator</span></div>
+				<div><b>1 GB</b><span>root heap, divided into one subheap for each system</span></div>
 				<div><b>1</b><span>platform entry file: <code>win64App.cpp</code></span></div>
 			</div>
 		</div>
 		<figure class="map">
-			<svg viewBox="0 0 960 410" role="img" aria-label="SDL_AppInit creates SDL video, the root heap, the window and the renderer. SDL then calls SDL_AppEvent and SDL_AppIterate. SDL_AppQuit releases all in the reverse order. If a start step fails, SDL calls SDL_AppQuit directly.">
+			<svg viewBox="0 0 960 494" role="img" aria-label="SDL_AppInit creates SDL video, the root heap, the job system, the window and the renderer. The job system and the window each have a subheap. SDL then calls SDL_AppEvent and SDL_AppIterate. SDL_AppQuit releases all in the reverse order. If a start step fails, SDL calls SDL_AppQuit directly.">
 				<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="var(--route)"/></marker></defs>
 				<text class="h" x="20" y="28">SDL_AppInit</text>
 				<text class="h" x="360" y="28">Each frame</text>
@@ -34,23 +34,27 @@
 				<path class="ln" d="M140 104V124" marker-end="url(#ah)"/>
 				<rect class="box" x="20" y="128" width="240" height="60" rx="8"/><text class="t" x="34" y="154" font-weight="800">Root heap</text>
 				<path class="ln" d="M140 188V208" marker-end="url(#ah)"/>
-				<rect class="box" x="20" y="212" width="240" height="60" rx="8"/><text class="t" x="34" y="238" font-weight="800">Window</text>
+				<rect class="box" x="20" y="212" width="240" height="60" rx="8"/><text class="t" x="34" y="238" font-weight="800">Job system</text><text class="s" x="34" y="260">after its subheap</text>
 				<path class="ln" d="M140 272V292" marker-end="url(#ah)"/>
-				<rect class="box" x="20" y="296" width="240" height="60" rx="8"/><text class="t" x="34" y="322" font-weight="800">Renderer</text>
+				<rect class="box" x="20" y="296" width="240" height="60" rx="8"/><text class="t" x="34" y="322" font-weight="800">Window</text><text class="s" x="34" y="344">after its subheap</text>
+				<path class="ln" d="M140 356V376" marker-end="url(#ah)"/>
+				<rect class="box" x="20" y="380" width="240" height="60" rx="8"/><text class="t" x="34" y="406" font-weight="800">Renderer</text>
 				<rect class="box" x="660" y="44" width="280" height="60" rx="8"/><text class="t" x="674" y="70" font-weight="800">SDL_Quit</text>
 				<path class="ln" d="M800 128V108" marker-end="url(#ah)"/>
 				<rect class="box" x="660" y="128" width="280" height="60" rx="8"/><text class="t" x="674" y="154" font-weight="800">Release the root heap</text>
 				<path class="ln" d="M800 212V192" marker-end="url(#ah)"/>
-				<rect class="box" x="660" y="212" width="280" height="60" rx="8"/><text class="t" x="674" y="238" font-weight="800">Delete the window</text>
+				<rect class="box" x="660" y="212" width="280" height="60" rx="8"/><text class="t" x="674" y="238" font-weight="800">Delete the job system</text><text class="s" x="674" y="260">then its subheap</text>
 				<path class="ln" d="M800 296V276" marker-end="url(#ah)"/>
-				<rect class="box" x="660" y="296" width="280" height="60" rx="8"/><text class="t" x="674" y="322" font-weight="800">Destroy the renderer</text>
+				<rect class="box" x="660" y="296" width="280" height="60" rx="8"/><text class="t" x="674" y="322" font-weight="800">Delete the window</text><text class="s" x="674" y="344">then its subheap</text>
+				<path class="ln" d="M800 380V360" marker-end="url(#ah)"/>
+				<rect class="box" x="660" y="380" width="280" height="60" rx="8"/><text class="t" x="674" y="406" font-weight="800">Destroy the renderer</text>
 				<rect class="box" x="360" y="128" width="210" height="68" rx="8"/><text class="t" x="374" y="154" font-weight="800">SDL_AppEvent</text><text class="s" x="374" y="176">stops on quit</text>
 				<rect class="box" x="360" y="212" width="210" height="68" rx="8"/><text class="t" x="374" y="238" font-weight="800">SDL_AppIterate</text><text class="s" x="374" y="260">clear and present</text>
-				<path class="ln" d="M260 326H310V246H356" marker-end="url(#ah)"/>
-				<path class="ln" d="M570 162H615V326H656" marker-end="url(#ah)"/>
-				<text class="s" x="20" y="392">The stop order (right, from bottom to top) is the reverse of the start order.</text>
-				<path class="rt" d="M260 340H656" marker-end="url(#ahr)"/>
-				<text class="s" x="458" y="362" text-anchor="middle">a start step fails</text>
+				<path class="ln" d="M260 402H310V246H356" marker-end="url(#ah)"/>
+				<path class="ln" d="M570 162H615V402H656" marker-end="url(#ah)"/>
+				<text class="s" x="20" y="476">The stop order (right, from bottom to top) is the reverse of the start order.</text>
+				<path class="rt" d="M260 424H656" marker-end="url(#ahr)"/>
+				<text class="s" x="458" y="446" text-anchor="middle">a start step fails</text>
 			</svg>
 			<figcaption>The magenta route is a start that fails. SDL then calls <code>SDL_AppQuit</code> directly.</figcaption>
 		</figure>
@@ -63,7 +67,7 @@
 		<h2>Files</h2>
 		<div class="tree"><pre>src/app/
 ├── appIncludes.h                  <i>module Includes header</i>
-├── appDefines.h                   <i>app heap: default capacity (1 MB) and name</i>
+├── appDefines.h                   <i>app heap: default capacity (1 GB) and name, names of the subheaps</i>
 ├── appTypes.h                     <i>AppState</i>
 ├── app.h / .cpp                   <i>GetAppState(), platform-agnostic</i>
 └── platform/win64/
@@ -79,11 +83,25 @@
 		<div class="tbl"><table>
 			<thead><tr><th>Member</th><th>Contents</th></tr></thead>
 			<tbody>
-				<tr><td><code>m_appHeap</code></td><td>Root <code>CpuHeap</code>, owned by value. For objects that stay alive for a long time</td></tr>
-				<tr><td><code>m_pWindow</code></td><td>Application window, allocated from <code>m_appHeap</code></td></tr>
+				<tr><td><code>m_appHeap</code></td><td>Root <code>CpuHeap</code>, owned by value. It holds the subheaps</td></tr>
+				<tr><td><code>m_pJobSystemHeap</code></td><td>Subheap of <code>m_appHeap</code> for the job system</td></tr>
+				<tr><td><code>m_pWindowHeap</code></td><td>Subheap of <code>m_appHeap</code> for the window</td></tr>
+				<tr><td><code>m_pWindow</code></td><td>Application window, allocated from <code>m_pWindowHeap</code></td></tr>
+				<tr><td><code>m_pJobSystem</code></td><td><a href="../fiberJobSystem/index.html">Job system</a>, allocated from <code>m_pJobSystemHeap</code></td></tr>
 				<tr><td><code>m_pRenderer</code></td><td>Temporary <code>SDL_Renderer</code> (<code>// TODO : Make own Graphic System</code>)</td></tr>
 			</tbody>
 		</table></div>
+		<h3 id="heaps">Memory layout</h3>
+		<p>The app gets all its memory from the OS in one call. Then it gives each system a <a href="../memory/chapter01CpuHeap.html#subheaps">subheap</a>. Thus, one system cannot use the memory of a different system.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Heap</th><th>Capacity</th><th>Allocator</th><th>Contents</th></tr></thead>
+			<tbody>
+				<tr><td><code>m_appHeap</code></td><td>1 GB, <code>defaultAppHeapCapacityInBytes</code></td><td><code>FREE_LIST</code></td><td>The subheaps</td></tr>
+				<tr><td><code>m_pJobSystemHeap</code></td><td>1 MB, <code>defaultJobSystemHeapCapacityInBytes</code></td><td><code>MONOTONIC</code></td><td><code>JobSystem</code> and all that it owns</td></tr>
+				<tr><td><code>m_pWindowHeap</code></td><td>64 KB, <code>defaultWindowHeapCapacityInBytes</code></td><td><code>FREE_LIST</code></td><td><code>Window</code> and its impl</td></tr>
+			</tbody>
+		</table></div>
+		<p class="note">The app heap commits its full 1 GB at the start. If the OS cannot supply this memory, the app logs an error and does not start.</p>
 		<p>New render work follows the abstraction and impl pattern (AGENTS.md §2.2) and uses the <code>GAPI_</code> macros.</p>
 	</div>
 </section>
@@ -130,18 +148,23 @@
 			<li>Get the state from <code>GetAppState()</code> and give it to SDL.</li>
 			<li>Initialize SDL video.</li>
 			<li>Allocate the root heap with a <code>FREE_LIST</code> allocator.</li>
+			<li>Create the job system heap with <code>CreateSubheap</code>.</li>
+			<li>Create the <code>JobSystem</code> with <code>NewObject</code>, then call <code>Initialize</code>. This starts the workers.</li>
+			<li>Create the window heap with <code>CreateSubheap</code>.</li>
 			<li>Create the <code>Window</code> with <code>NewObject</code>, then create the OS window.</li>
 			<li>Create the temporary renderer.</li>
 		</ol>
+		<p><code>JobSystem::Initialize</code> locks the main thread to the first available core. There is one worker for each available core. The app gives them no jobs yet, so they sleep.</p>
 		<p>If a step fails, <code>SDL_AppInit</code> returns <code>SDL_APP_FAILURE</code>. SDL then calls <code>SDL_AppQuit</code>.</p>
 		<h3>Stop: SDL_AppQuit</h3>
 		<ol class="seq">
 			<li>Destroy the framework objects (the renderer).</li>
-			<li>Delete the engine objects with <code>DeleteObject</code> (the window).</li>
+			<li>Delete the window with <code>DeleteObject</code>, then its heap with <code>DeleteSubheap</code>.</li>
+			<li>Delete the job system with <code>DeleteObject</code>, then its heap with <code>DeleteSubheap</code>. The first step stops the workers.</li>
 			<li>Release the root heap. This also deletes its allocator.</li>
 			<li>Call <code>SDL_Quit</code>.</li>
 		</ol>
-		<p class="note"><code>SDL_AppQuit</code> can run after an incomplete start. Because of this, each step must accept objects that do not exist.</p>
+		<p class="note"><code>SDL_AppQuit</code> can run after an incomplete start. Because of this, each step checks that its pointer is not <code>nullptr</code> before it deletes the object or the subheap.</p>
 	</div>
 </section>
 
@@ -150,10 +173,12 @@
 		<h2>How to change this module</h2>
 		<h3>Add a system to the app</h3>
 		<ol class="seq">
-			<li>Add a raw pointer to <code>AppState</code>, with <code>= nullptr</code>.</li>
-			<li>Create the system in <code>SDL_AppInit</code> with <code>NewObject</code>, after the systems that it uses.</li>
-			<li>Delete it in <code>SDL_AppQuit</code> with <code>DeleteObject</code>, before the systems that it uses.</li>
-			<li>Make sure that <code>defaultAppHeapCapacityInBytes</code> is sufficient. If the heap is full, the app aborts.</li>
+			<li>Add a constant for the heap capacity to the Defines header of the system. Add the heap name to <code>appDefines.h</code>.</li>
+			<li>Add two raw pointers to <code>AppState</code>, with <code>= nullptr</code>: the subheap and the system.</li>
+			<li>In <code>SDL_AppInit</code>, call <code>m_appHeap.CreateSubheap</code>. Do this after the systems that the new system uses.</li>
+			<li>Create the system with <code>NewObject</code> on the allocator of the subheap.</li>
+			<li>In <code>SDL_AppQuit</code>, call <code>DeleteObject</code> on the system, then <code>DeleteSubheap</code> on the subheap. Do this before the systems that it uses.</li>
+			<li>Make sure that the capacity of the subheap is sufficient. If a heap is full, the app aborts.</li>
 		</ol>
 		<h3>Add a platform</h3>
 		<p>Add <code>platform/&lt;tag&gt;/&lt;tag&gt;App.h/.cpp</code> and an <code>#elif</code> in <code>appIncludes.h</code>. See also <a href="../platformConfig/index.html#change">platformConfig</a>.</p>
@@ -161,6 +186,7 @@
 			<h3>Key points</h3>
 			<ul>
 				<li>There is one <code>AppState</code>, and <code>GetAppState()</code> gives it.</li>
+				<li>Each system has its own subheap of the app heap.</li>
 				<li>The stop order is the reverse of the start order.</li>
 				<li>Only the platform entry <code>.cpp</code> includes <code>SDL_main.h</code>.</li>
 			</ul>
@@ -168,7 +194,8 @@
 		<h3>Questions</h3>
 		<div class="quiz">
 			<details><summary>Why does <code>SDL_AppQuit</code> check each pointer?</summary><p>SDL also calls it after <code>SDL_AppInit</code> fails. Then some objects do not exist.</p></details>
-			<details><summary>Why does the app release the root heap after the window?</summary><p>The window owns an <code>SDL_Window</code> outside the heap. Only its destructor destroys the <code>SDL_Window</code>.</p></details>
+			<details><summary>Why does the app delete the window before its heap?</summary><p>The window owns an <code>SDL_Window</code> outside the heap. Only its destructor destroys the <code>SDL_Window</code>.</p></details>
+			<details><summary>Why does the app release the root heap last?</summary><p>The subheaps are in the root heap. While a subheap is live, <code>Release()</code> of the root heap fails.</p></details>
 		</div>
 	</div>
 </section>
