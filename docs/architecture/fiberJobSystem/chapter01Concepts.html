@@ -105,7 +105,7 @@
 				<tr><td>Main thread</td><td>No special thread after boot</td><td>I/O and system threads outside the workers</td><td>System thread on the first core, with worker 0</td></tr>
 				<tr><td>Queue lock</td><td>Spin lock over an atomic bool</td><td>Adaptive mutex: spin, then a system call</td><td><code>AdaptiveLock</code></td></tr>
 				<tr><td>Memory</td><td>All fixed at boot</td><td>Tagged heap, FrameParams</td><td>All fixed at Initialize. No tagged heap.</td></tr>
-				<tr><td>Fiber-safe thread-local storage (TLS): one copy of a variable for each thread</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>A separate cpp file and MSVC <code>/GT</code></td></tr>
+				<tr><td>Fiber-safe thread-local storage (TLS): one copy of a variable for each thread</td><td>Not in the post</td><td>TLS access in a separate cpp file</td><td>An <a href="chapter04Fibers.html#tls">OS TLS key for each job system</a></td></tr>
 				<tr><td>Job mutex</td><td>Not in the post</td><td>Yes</td><td>Yes (<a href="chapter13JobMutex.html">chapter 13</a>)</td></tr>
 			</tbody>
 		</table></div>

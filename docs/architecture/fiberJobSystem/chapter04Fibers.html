@@ -101,10 +101,21 @@ pAllocator-&gt;DeleteObject(pThreadFiber);</code></pre></div>
 <section id="tls">
 	<div class="wrap">
 		<h2>Fiber-safe TLS</h2>
-		<p>Thread-local storage (TLS) gives each thread its own copy of a variable. The job system keeps one TLS value: the worker index of the current thread.</p>
-		<p>A fiber can stop on one thread and continue on a different thread. The compiler does not know this. It can read the TLS address one time and keep it for the full function. Then code after a wait reads the TLS of the old thread, and gets the wrong worker index.</p>
-		<p>Naughty Dog puts all TLS access in a separate cpp file. A call into a different file makes the compiler read the TLS slot again. The engine does the same: <code>src/jobSystem/jobSystemThreadLocal.cpp</code> has the only TLS variable, and two functions that read and write it. The root <code>CMakeLists.txt</code> also sets MSVC <code>/GT</code>, which tells the compiler that fibers can change the thread.</p>
-		<p>Code in the job system never keeps a <code>WorkerState&amp;</code> across a switch. After each switch, it calls <code>GetCurrentWorkerIndex()</code> again. Chapter 8 shows this.</p>
+		<p>Each <code>JobSystem</code> owns one OS TLS key through <code>JobSystemThreadLocal</code>. Each worker stores its <code>WorkerState*</code> in its thread slot.</p>
+		<p><code>JobSystem::GetCurrentWorkerIndex()</code> reads the OS slot on each call. It returns <code>invalidWorkerIndex</code> outside that job system.</p>
+		<p>A fiber can resume on a different OS thread. Call the getter again after each wait. Do not keep a TLS pointer or a <code>WorkerState&amp;</code> across a switch.</p>
+		<p>The abstraction owns its impl through the supplied CPU allocator. It does not own the worker state. The worker state stays alive until all workers stop.</p>
+		<div class="tbl"><table>
+			<thead><tr><th>Platform</th><th>Key API</th><th>Read API</th></tr></thead>
+			<tbody>
+				<tr><td>Windows x64</td><td><code>TlsAlloc</code> / <code>TlsFree</code></td><td><code>TlsGetValue</code></td></tr>
+				<tr><td>Linux 64-bit</td><td><code>pthread_key_create</code> / <code>pthread_key_delete</code></td><td><code>pthread_getspecific</code></td></tr>
+			</tbody>
+		</table></div>
+		<p>The setter uses <code>TlsSetValue</code> or <code>pthread_setspecific</code>. Windows getter calls preserve the caller's last-error value.</p>
+		<p>These OS calls replace C++ <code>thread_local</code> expressions. The worker-index path needs no <code>/GT</code>, TLS-model option, or disabled LTO.</p>
+		<p>This rule protects the worker-index path only. It does not protect arbitrary C++ TLS expressions in a job across a fiber switch.</p>
+		<p>Linux has a TLS backend only. Its heap, thread, fiber, window, and app implementations remain future work.</p>
 		<div class="tests"><b>Tests for this chapter</b>
 			<ul>
 				<li>Fiber Switches To A Fiber And Back: switch, convert and revert</li>
@@ -119,7 +130,7 @@ pAllocator-&gt;DeleteObject(pThreadFiber);</code></pre></div>
 				<li>Each pool fiber runs the worker loop on its own stack.</li>
 				<li>A worker thread converts itself to a thread fiber before its first switch.</li>
 				<li>A stack of 128 KiB gives a job 96 KiB. An overflow stops the program.</li>
-				<li>Read TLS only through <code>jobSystemThreadLocal.cpp</code>, and read it again after each wait.</li>
+				<li>Read the worker index through <code>JobSystem::GetCurrentWorkerIndex()</code> again after each wait.</li>
 			</ul>
 		</div>
 		<h3>Questions</h3>

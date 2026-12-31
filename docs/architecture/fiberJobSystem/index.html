@@ -101,7 +101,7 @@
 </div>
 <h3>Base parts</h3><div class="toc">
 <a href="chapter03ModuleLayout.html"><b class="n">3</b><span>Module layout</span><small>The files of the job system, the modules that it uses and the include order.</small></a>
-<a href="chapter04Fibers.html"><b class="n">4</b><span>Fibers</span><small>What a fiber is, how a switch works, the win64 impl and fiber-safe TLS.</small></a>
+<a href="chapter04Fibers.html"><b class="n">4</b><span>Fibers</span><small>What a fiber is, how a switch works, the win64 impl and OS TLS keys.</small></a>
 <a href="chapter05ThreadsAndCores.html"><b class="n">5</b><span>Worker threads and cores</span><small>How each worker is locked to a core. Why worker 0 shares the first core with the main thread.</small></a>
 </div>
 <h3>The job system</h3><div class="toc">
@@ -135,7 +135,7 @@
 			<li><b>Counter wait lists.</b> A fiber that waits goes on the wait list of its counter. The job that sets the counter to the target moves the fiber to a ready queue (Naughty Dog).</li>
 			<li><b>Adaptive lock.</b> All queues and counters use a lock that spins, then waits in the OS (Naughty Dog).</li>
 			<li><b>Idle workers sleep.</b> A worker with no work spins for a short time, then sleeps. New work wakes it.</li>
-			<li><b>Fixed memory.</b> Initialize allocates all memory from one monotonic heap. After Initialize, the job system allocates nothing (Persson).</li>
+			<li><b>Fixed memory.</b> The constructor and Initialize allocate the engine objects from one monotonic heap. After Initialize, the job system allocates nothing (Persson).</li>
 			<li><b>Job mutex.</b> A job that must hold a lock for a long time uses a <code>JobMutex</code>. If the mutex is locked, the fiber waits, not the worker (Naughty Dog).</li>
 		</ol>
 	</div>

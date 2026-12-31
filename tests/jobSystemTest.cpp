@@ -402,9 +402,9 @@ struct WorkerIndexData
 
 // Checks that each worker index belongs to only one thread.
 // It records the thread of the worker index. It counts a failure if a different thread used the same index before.
-void CheckWorkerIndex(WorkerIndexData* pData)
+void CheckWorkerIndex(JobSystem* pJobSystem, WorkerIndexData* pData)
 {
-	const u32 workerIndex				= GetCurrentWorkerIndex();
+	const u32 workerIndex				= pJobSystem->GetCurrentWorkerIndex();
 	const std::thread::id threadId		= std::this_thread::get_id();
 	if (workerIndex >= workerIndexMaxWorkerCount)
 	{
@@ -438,7 +438,7 @@ void CheckWorkerIndexAcrossWaitsJob(JobSystem* pJobSystem, void* pParam)
 {
 	WorkerIndexData* pData = static_cast<WorkerIndexData*>(pParam);
 
-	CheckWorkerIndex(pData);
+	CheckWorkerIndex(pJobSystem, pData);
 	for (u32 waitIndex = 0; waitIndex < workerIndexWaitCount; ++waitIndex)
 	{
 		JobDecl childDecl
@@ -452,7 +452,7 @@ void CheckWorkerIndexAcrossWaitsJob(JobSystem* pJobSystem, void* pParam)
 			pData->m_failCount.fetch_add(1);
 		}
 
-		CheckWorkerIndex(pData);
+		CheckWorkerIndex(pJobSystem, pData);
 	}
 }
 
@@ -468,7 +468,7 @@ struct CoreCheckData
 // Checks that the current thread is a worker and runs on the core of that worker. If not, it counts a failure.
 void CheckWorkerCore(JobSystem* pJobSystem, CoreCheckData* pData)
 {
-	const u32 workerIndex = GetCurrentWorkerIndex();
+	const u32 workerIndex = pJobSystem->GetCurrentWorkerIndex();
 	if (workerIndex == invalidWorkerIndex || WorkerThread::GetCurrentCoreIndex() != pJobSystem->GetWorkerCoreIndex(workerIndex))
 	{
 		pData->m_failCount.fetch_add(1);
@@ -1056,7 +1056,7 @@ TEST_CASE("Job System Keeps The Worker Index Correct After Waits", "[jobSystem]"
 
 	REQUIRE(indexData.m_checkCount.load() == workerIndexJobCount * (workerIndexWaitCount + 1));
 	REQUIRE(indexData.m_failCount.load() == 0);
-	REQUIRE(GetCurrentWorkerIndex() == invalidWorkerIndex);
+	REQUIRE(pJobSystem->GetCurrentWorkerIndex() == invalidWorkerIndex);
 
 	pAllocator->DeleteObject(pJobSystem);
 }

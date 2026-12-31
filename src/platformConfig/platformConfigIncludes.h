@@ -31,4 +31,6 @@
 
 #if defined(OS_WINDOWS) && defined(HW_X64)	// Win64
 	#include "platform/win64/win64PlatformIncludes.h"
-#endif
+#elif defined(OS_LINUX) && defined(HW_64BITS)
+	#include "platform/linux64/linux64PlatformIncludes.h"
+#endif	// OS_WINDOWS || OS_LINUX

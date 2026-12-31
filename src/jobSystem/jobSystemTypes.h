@@ -15,6 +15,7 @@ enum class FiberSwitchAction
 
 // Forward declarations
 class JobSystem;
+class JobSystemThreadLocal;
 class JobCounter;
 class JobMutex;
 class Fiber;

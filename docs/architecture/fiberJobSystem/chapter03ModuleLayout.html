@@ -24,7 +24,10 @@
 ├── jobCounter.h / .cpp
 ├── jobMutex.h / .cpp                 <i>chapter 13</i>
 ├── jobSystem.h / .cpp
-├── jobSystemThreadLocal.cpp          <i>the only TLS access</i>
+├── jobSystemThreadLocal.h / .cpp     <i>OS TLS abstraction</i>
+├── platform/
+│   ├── win64/win64JobSystemThreadLocalImpl.h / .cpp
+│   └── linux64/linux64JobSystemThreadLocalImpl.h / .cpp
 ├── fiber/                            <i>chapter 4</i>
 │   ├── fiberIncludes.h / fiberDefines.h / fiberTypes.h / fiber.h / fiber.cpp
 │   └── platform/win64/win64FiberImpl.h / .cpp
@@ -33,7 +36,8 @@
     ├── workerThread.h / .cpp
     └── platform/win64/win64WorkerThreadImpl.h / .cpp
 tests/                                <i>chapter 12</i>
-└── fiberTest.cpp / workerThreadTest.cpp / jobSystemTest.cpp</pre></div>
+├── fiberTest.cpp / workerThreadTest.cpp / jobSystemTest.cpp
+└── jobSystemThreadLocalTest.cpp</pre></div>
 		<p><b>Sub-modules.</b> <code>fiber</code> and <code>workerThread</code> are in the <code>jobSystem</code> folder, because only the job system uses them.</p>
 	</div>
 </section>
@@ -57,6 +61,8 @@ tests/                                <i>chapter 12</i>
 <section id="includes">
 	<div class="wrap">
 		<h2>Include order</h2>
+		<p>The parent Includes header selects <code>JobSystemThreadLocalImpl</code> before <code>JobSystemThreadLocal</code> and <code>JobSystem</code>.</p>
+		<p>The <code>platform/</code> folders contain TLS impls. The <a href="../platformConfig/index.html#macros">platformConfig doc</a> lists their platform tags.</p>
 		<ol class="seq">
 			<li><code>jobSystemIncludes.h</code> includes the hub, then <code>sync</code>, then <code>dataStruct</code>.</li>
 			<li>Then it includes its own leaf headers: Defines, Types, <code>jobCounter.h</code>, <code>jobMutex.h</code> and <code>jobSystem.h</code>.</li>

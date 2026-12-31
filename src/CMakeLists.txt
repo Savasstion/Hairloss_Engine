@@ -15,6 +15,8 @@ add_executable(${PROJECT_NAME}
 	sync/adaptiveLock.cpp
 	jobSystem/jobSystem.cpp
 	jobSystem/jobSystemThreadLocal.cpp
+	jobSystem/platform/win64/win64JobSystemThreadLocalImpl.cpp
+	jobSystem/platform/linux64/linux64JobSystemThreadLocalImpl.cpp
 	jobSystem/jobCounter.cpp
 	jobSystem/jobMutex.cpp
 	jobSystem/fiber/fiber.cpp
@@ -34,6 +36,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 	platformConfig/platform/win64/win64PlatformIncludes.h
 	platformConfig/platform/win64/win64PlatformDefines.h
 	platformConfig/platform/win64/win64PlatformTypes.h
+	platformConfig/platform/linux64/linux64PlatformIncludes.h
 	app/appIncludes.h
 	app/appDefines.h
 	app/appTypes.h
@@ -74,6 +77,9 @@ target_sources(${PROJECT_NAME} PRIVATE
 	jobSystem/jobCounter.h
 	jobSystem/jobMutex.h
 	jobSystem/jobSystem.h
+	jobSystem/jobSystemThreadLocal.h
+	jobSystem/platform/win64/win64JobSystemThreadLocalImpl.h
+	jobSystem/platform/linux64/linux64JobSystemThreadLocalImpl.h
 	jobSystem/fiber/fiberIncludes.h
 	jobSystem/fiber/fiberDefines.h
 	jobSystem/fiber/fiberTypes.h
@@ -85,6 +91,11 @@ target_sources(${PROJECT_NAME} PRIVATE
 	jobSystem/workerThread/workerThread.h
 	jobSystem/workerThread/platform/win64/win64WorkerThreadImpl.h
 )
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+	find_package(Threads REQUIRED)
+	target_link_libraries(${PROJECT_NAME} PRIVATE Threads::Threads)
+endif()
 
 target_link_libraries(${PROJECT_NAME} PRIVATE vendor)
 

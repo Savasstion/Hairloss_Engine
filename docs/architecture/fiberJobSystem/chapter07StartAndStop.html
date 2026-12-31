@@ -18,19 +18,20 @@
 	<div class="wrap">
 		<h2>Create the object</h2>
 		<p>All functions of this chapter are in <code>src/jobSystem/jobSystem.cpp</code>.</p>
-		<p>The constructor keeps the allocator and allocates nothing. <code>Clear</code> resets all members, as AGENTS.md asks. The destructor calls <code>Release</code>.</p>
+		<p>The constructor creates the TLS abstraction and its impl through the supplied allocator. It starts no workers. The destructor calls <code>Release</code>.</p>
 	</div>
 </section>
 
 <section id="init">
 	<div class="wrap">
 		<h2>Initialize</h2>
-		<p><code>Initialize</code> runs on the main thread. All allocation occurs here, on one thread, before any worker runs. Its steps:</p>
+		<p><code>Initialize</code> runs on the main thread. The OS key and the remaining resources come from this step, before any worker runs. Its steps:</p>
 		<ol class="seq">
 			<li><b>Core list.</b> <code>GetAvailableCores</code> reads the cores of the process. No core: fail.</li>
 			<li><b>Settings.</b> Each zero value in the desc gets its default. The default worker count is the core count.</li>
 			<li><b>Fiber check.</b> Each worker needs a loop fiber and a spare fiber for a wait. Fewer than 2 fibers for each worker: fail.</li>
 			<li><b>Main thread lock.</b> The main thread is locked to the first core.</li>
+			<li><b>TLS key.</b> Allocate the key before worker creation. A key creation failure stops initialization.</li>
 			<li><b>Queues.</b> The job queue and the ready fiber queue.</li>
 			<li><b>Fibers.</b> <code>CreateFibers</code>: the free fiber queue, the fiber table, the wait list entries and each fiber with its stack.</li>
 			<li><b>Counters.</b> <code>CreateCounters</code>: the counter array and the free counter queue.</li>
@@ -51,7 +52,7 @@
 		<h3>The first steps of a worker</h3>
 		<p>Each worker thread starts in <code>WorkerThreadMain</code>, on its own core:</p>
 		<ol class="seq">
-			<li>It writes its worker index to TLS.</li>
+			<li>It binds its <code>WorkerState*</code> to this job system's OS TLS key. A failure reports an unsuccessful start.</li>
 			<li>It converts the OS thread to its thread fiber.</li>
 			<li>It pops its first loop fiber from the free fiber queue.</li>
 			<li>It reports its start to <code>Initialize</code>.</li>
@@ -70,9 +71,11 @@
 		<ol class="seq">
 			<li>Set <code>m_isQuitRequested</code>, change the wake epoch and wake all workers.</li>
 			<li>Join each worker thread. Each worker sees the quit request, leaves its loop and switches back to its thread fiber.</li>
-			<li>If a worker did not stop, free nothing: that worker can still use the memory. The memory goes with the heap.</li>
+			<li>If a worker did not stop, keep all resources and return false. The caller must keep the object and its heap alive.</li>
+			<li>Release the TLS key and its abstraction. If key release fails, keep the remaining resources and return false.</li>
 			<li>Delete the threads and thread fibers, the worker states, the pool fibers, the wait list entries, the counters and the queues.</li>
 		</ol>
+		<p>The destructor aborts if <code>Release</code> fails. This prevents member destruction while workers still use the resources.</p>
 		<h3>Small getters</h3>
 		<p><code>GetWorkerThreadCount</code> and <code>GetWorkerCoreIndex</code> are for tests and for the profiler.</p>
 		<div class="tests"><b>Tests for this chapter</b>

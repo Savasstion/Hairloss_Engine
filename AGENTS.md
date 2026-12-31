@@ -479,7 +479,8 @@ start and stop order, see the [app doc](docs/architecture/app/index.html).
   (`tests` for libraries that only the tests use).
 - List platform `.cpp` files without conditions. On other platforms, their bodies compile to nothing.
   When a second platform is added, put each file in a platform condition (`if(WIN32)`).
-- MSVC gets `/utf-8` and `/GT` (root `CMakeLists.txt`). `/GT` makes TLS safe for fibers. Do not remove it. Put engine-wide flags after `add_subdirectory(vendor)`.
+- MSVC gets `/utf-8` (root `CMakeLists.txt`). Put engine-wide flags after `add_subdirectory(vendor)`.
+- The job system uses OS TLS keys. Its TLS access does not need `/GT`. See the job system doc.
 - To configure and build, run `cmake --preset vs2026-x64`, then `cmake --build --preset vs2026-x64-debug`.
   Configure again after you add or move files. Do not commit `project/`.
 

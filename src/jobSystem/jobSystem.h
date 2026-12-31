@@ -1,8 +1,12 @@
 #pragma once
 
 // Fiber-based job system. Worker threads take jobs from one FIFO job queue. Each job runs inside a fiber.
-// m_pAllocator: not owned. Only Initialize() and Release() use it, on the main thread.
-// Initialize(): allocates all memory, creates the fibers and starts the workers. After it, nothing allocates.
+// m_pAllocator: not owned. It must stay alive longer than this job system.
+// m_pThreadLocal: owned. Its key belongs to this job system.
+// GetCurrentWorkerIndex(): returns invalidWorkerIndex outside this job system.
+// Release(): keeps all resources if a worker does not stop. Keep the object alive after this failure.
+// Destructor: aborts if Release() fails.
+// Initialize(): creates the OS key, worker resources and threads. After it, the job system allocates nothing.
 // Initialize(): locks the thread that calls it to the first available core. Call it on the main thread.
 // Workers: worker i runs only on the available core i. Worker 0 shares the first core with the main thread.
 // RunJobs(): safe from jobs and from other threads. *ppCounter gets a counter from the pool.
@@ -19,6 +23,7 @@ class JobSystem
 {
 public:
 	CpuHeapAllocator* m_pAllocator;
+	JobSystemThreadLocal* m_pThreadLocal;
 	WorkerState* m_pWorkerStates;
 	u32 m_workerThreadCount;
 	Fiber** m_ppFibers;
@@ -55,6 +60,7 @@ public:
 	b8 LockJobMutex(JobMutex* pMutex);
 	b8 TryLockJobMutex(JobMutex* pMutex);
 	b8 UnlockJobMutex(JobMutex* pMutex);
+	u32 GetCurrentWorkerIndex() const;
 	u32 GetWorkerThreadCount() const;
 	u32 GetWorkerCoreIndex(const u32 workerIndex) const;
 	u32 GetSleepingWorkerCount() const;
@@ -88,7 +94,3 @@ private:
 	void CountThreadUnlock();
 };
 
-// Worker index of the current thread. invalidWorkerIndex on threads outside the job system.
-// Example use: const u32 workerIndex = GetCurrentWorkerIndex();
-u32 GetCurrentWorkerIndex();
-void SetCurrentWorkerIndex(const u32 workerIndex);

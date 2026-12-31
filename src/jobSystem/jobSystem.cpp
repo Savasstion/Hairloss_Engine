@@ -1,6 +1,6 @@
 #include "jobSystemIncludes.h"
 
-// Makes a job system with no workers. It keeps pAllocator and allocates nothing.
+// Creates the TLS abstraction with pAllocator. It starts no worker.
 // To create the fibers and start the workers, call Initialize().
 JobSystem::JobSystem(CpuHeapAllocator* pAllocator)
 {
@@ -13,19 +13,27 @@ JobSystem::JobSystem(CpuHeapAllocator* pAllocator)
 			"{}: JobSystem needs an allocator",
 			__FUNCTION__
 		);
+
+		return;
 	}
+
+	m_pThreadLocal = m_pAllocator->NewObject<JobSystemThreadLocal>(m_pAllocator);
 }
 
 // Releases the job system through Release()
 JobSystem::~JobSystem()
 {
-	Release();
+	if (!Release())
+	{
+		std::abort();
+	}
 }
 
 // Sets all members to their empty values. Stops no worker and frees nothing.
 b8 JobSystem::Clear()
 {
 	m_pAllocator		= nullptr;
+	m_pThreadLocal		= nullptr;
 	m_pWorkerStates		= nullptr;
 	m_workerThreadCount	= 0;
 	m_ppFibers			= nullptr;
@@ -49,7 +57,7 @@ b8 JobSystem::Clear()
 // Stops the job system and frees all its memory.
 // Asks the workers to stop and joins them. Then it deletes the threads, the fibers, the counters and the queues.
 // Call it only when no job runs and no fiber waits. Fibers on a wait list are lost.
-// If a worker does not stop, it frees nothing, because that worker can still use the memory. The memory goes with the heap.
+// If a worker does not stop, it keeps all resources. The caller must keep this object and its heap alive.
 b8 JobSystem::Release()
 {
 	// Worker threads first: no fiber runs after this. Workers that sleep wake up and see the quit request.
@@ -84,15 +92,23 @@ b8 JobSystem::Release()
 			__FUNCTION__
 		);
 
-		// Queue destructors must not free the cells
-		m_jobQueue.Clear();
-		m_freeFibers.Clear();
-		m_readyFibers.Clear();
-		m_freeCounters.Clear();
-
-		Clear();
-
 		return false;
+	}
+
+	// Release the key before the worker states. All worker threads have stopped.
+	if (m_pThreadLocal)
+	{
+		if (!m_pThreadLocal->Release())
+		{
+			return false;
+		}
+
+		if (!m_pAllocator->DeleteObject(m_pThreadLocal))
+		{
+			return false;
+		}
+
+		m_pThreadLocal = nullptr;
 	}
 
 	// After an incomplete Initialize, some objects do not exist
@@ -167,7 +183,7 @@ b8 JobSystem::Release()
 }
 
 // Starts the job system: creates the queues, the fibers, the counters and the worker threads.
-// Order: core list, main thread core lock, queues, fibers, counters, then worker threads. All allocation occurs here, on the current thread.
+// Order: core list, main thread core lock, TLS key, queues, fibers, counters, then worker threads.
 // Zero values in desc use the defaults. The main thread and worker 0 get the first available core. Worker i gets the available core i.
 // With more workers than cores, the cores repeat, and two workers share a core. Then the function logs a warning.
 // If a step fails, it releases all that it made. Then delete the object.
@@ -240,6 +256,19 @@ b8 JobSystem::Initialize(const JobSystemCreationDesc& desc)
 	}
 
 	m_workerThreadCount = workerThreadCount;
+
+	// TLS key
+	if (!m_pThreadLocal || !m_pThreadLocal->Initialize())
+	{
+		LogError(
+			"{}: Worker TLS creation failed",
+			__FUNCTION__
+		);
+
+		Release();
+
+		return false;
+	}
 
 	// Queues
 	const b8 isQueueCreated = m_jobQueue.Initialize(m_pAllocator, jobQueueCapacity) && m_readyFibers.Initialize(m_pAllocator, fiberCount);
@@ -723,6 +752,15 @@ b8 JobSystem::UnlockJobMutex(JobMutex* pMutex)
 	return true;
 }
 
+// Returns this job system's worker index for the current OS thread.
+// Reads the OS slot again on each call. No state means invalidWorkerIndex.
+u32 JobSystem::GetCurrentWorkerIndex() const
+{
+	WorkerState* pWorkerState = m_pThreadLocal ? m_pThreadLocal->GetCurrentWorkerState() : nullptr;
+
+	return pWorkerState ? pWorkerState->m_workerIndex : invalidWorkerIndex;
+}
+
 // Returns the number of worker threads
 u32 JobSystem::GetWorkerThreadCount() const
 {
@@ -769,7 +807,12 @@ void JobSystem::WorkerThreadMain(void* pParam)
 	WorkerState* pWorkerState	= static_cast<WorkerState*>(pParam);
 	JobSystem* pJobSystem		= pWorkerState->m_pJobSystem;
 
-	SetCurrentWorkerIndex(pWorkerState->m_workerIndex);
+	if (!pJobSystem->m_pThreadLocal->SetCurrentWorkerState(pWorkerState))
+	{
+		pJobSystem->ReportWorkerStart(false);
+
+		return;
+	}
 
 	if (!pWorkerState->m_pThreadFiber->ConvertCurrentThread())
 	{
@@ -779,7 +822,6 @@ void JobSystem::WorkerThreadMain(void* pParam)
 			pWorkerState->m_workerIndex
 		);
 
-		SetCurrentWorkerIndex(invalidWorkerIndex);
 		pJobSystem->ReportWorkerStart(false);
 
 		return;
@@ -804,7 +846,6 @@ void JobSystem::WorkerThreadMain(void* pParam)
 			);
 		}
 
-		SetCurrentWorkerIndex(invalidWorkerIndex);
 		pJobSystem->ReportWorkerStart(false);
 
 		return;
@@ -836,7 +877,6 @@ void JobSystem::WorkerThreadMain(void* pParam)
 		);
 	}
 
-	SetCurrentWorkerIndex(invalidWorkerIndex);
 }
 
 // Runs the worker loop on a pool fiber. It is the start routine of all pool fibers. It never returns.

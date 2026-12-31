@@ -132,10 +132,10 @@ b8 RunExampleFrame(ExampleApp&amp; app)
 		<h3>Run a job with no wait</h3>
 		<p>Give <code>nullptr</code> as the counter if no code must wait for the job. The app must then know in a different way that the job is complete. Here, <code>m_workerIndex</code> is not <code>invalidWorkerIndex</code> after the job.</p>
 		<div class="code"><header><span>Example only (do not implement): a job with no counter</span><button type="button">Copy</button></header><pre><code><span class="c">// Stores the index of the worker that runs it</span>
-<span class="k">void</span> StoreWorkerIndexJob(JobSystem*, <span class="k">void</span>* pParam)
+<span class="k">void</span> StoreWorkerIndexJob(JobSystem* pJobSystem, <span class="k">void</span>* pParam)
 {
 	std::atomic&lt;u32&gt;* pWorkerIndex = static_cast&lt;std::atomic&lt;u32&gt;*&gt;(pParam);
-	pWorkerIndex-&gt;store(GetCurrentWorkerIndex());
+	pWorkerIndex-&gt;store(pJobSystem-&gt;GetCurrentWorkerIndex());
 }
 
 <span class="c">// nullptr: no counter, so no code can wait for this job</span>
@@ -175,7 +175,7 @@ app.m_pJobSystem-&gt;RunJobs(&amp;storeJobDecl, 1, <span class="k">nullptr</span
 				<tr><td>Free each counter one time, with <code>WaitForCounterAndFree</code> or <code>FreeCounter</code>. Free it only when no other code can wait on it.</td><td>The pool gives the counter to the next <code>RunJobs</code>.</td></tr>
 				<tr><td>Do not let more than 128 − workers jobs wait at the same time.</td><td>Each job that waits holds one fiber. With no free fiber, the waits spin, and they can deadlock.</td></tr>
 				<tr><td>Call SDL only on the main thread.</td><td>SDL window and render calls belong to the main thread.</td></tr>
-				<tr><td>Read TLS only through functions in <code>jobSystemThreadLocal.cpp</code>.</td><td>The compiler must read the TLS address again after each wait.</td></tr>
+				<tr><td>Read the worker index through <code>JobSystem::GetCurrentWorkerIndex()</code>.</td><td>The compiler must read the TLS address again after each wait.</td></tr>
 			</tbody>
 		</table></div>
 	</div>
