@@ -1,6 +1,6 @@
 #include "../../jobSystemIncludes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 
 // Creates an impl with no OS key.
 JobSystemThreadLocalImpl::JobSystemThreadLocalImpl()
@@ -129,4 +129,4 @@ WorkerState* JobSystemThreadLocalImpl::GetCurrentWorkerState() const
 	return pWorkerState;
 }
 
-#endif	// OS_WINDOWS && HW_X64
+#endif	// OS_WINDOWS && HW_64BITS

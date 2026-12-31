@@ -94,10 +94,11 @@
 		<div class="tbl"><table>
 			<thead><tr><th>Tag</th><th>Condition</th></tr></thead>
 			<tbody>
-				<tr><td><code>win64</code></td><td><code>defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</code></td></tr>
+				<tr><td><code>win64</code></td><td><code>defined(OS_WINDOWS) &amp;&amp; defined(HW_64BITS)</code></td></tr>
 				<tr><td><code>linux64</code></td><td><code>defined(OS_LINUX) &amp;&amp; defined(HW_64BITS)</code></td></tr>
 			</tbody>
 		</table></div>
+		<p>The <code>win64</code> guard selects Windows x64 and ARM64. The runtime tests ran on x64. ARM64 runtime tests remain pending.</p>
 		<p>Only <code>win64</code> has a complete engine implementation. The <code>linux64</code> tag has an OS TLS backend and a platform Includes header only.</p>
 		<p>The <code>linux64</code> platform Includes header supplies <code>&lt;pthread.h&gt;</code>. This tag covers Linux x64 and ARM64.</p>
 		<p>The missing Linux engine implementations still prevent full native builds.</p>

@@ -67,6 +67,7 @@ tests/windowTest.cpp</pre></div>
 <section id="design">
 	<div class="wrap">
 		<h2>Design</h2>
+		<p>The impl selection follows the <a href="../platformConfig/index.html#macros">platform tags</a>.</p>
 		<ul>
 			<li>The <code>Window</code> constructor allocates the <code>WindowImpl</code>. It does not create the OS window.</li>
 			<li><code>CreateAppWindow</code> creates the OS window from a <code>WindowCreationDesc</code>.</li>

@@ -1,6 +1,6 @@
 #include "../../fiberIncludes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 
 // Makes an impl with no OS fiber
 FiberImpl::FiberImpl()
@@ -197,4 +197,4 @@ void WINAPI FiberImpl::NativeFiberEntry(void* pParam)
 	std::abort();
 }
 
-#endif	// OS_WINDOWS && HW_X64
+#endif	// OS_WINDOWS && HW_64BITS

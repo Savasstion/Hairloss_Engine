@@ -5,8 +5,8 @@
 #include "fiberDefines.h"
 #include "fiberTypes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 	#include "platform/win64/win64FiberImpl.h"
-#endif
+#endif	// OS_WINDOWS && HW_64BITS
 
 #include "fiber.h"

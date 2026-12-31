@@ -15,7 +15,7 @@ All comments and documents use ASD-STE100 Simplified Technical English (§4.5).
 | Goal | Cross-platform, cross-framework, modular C++ game engine |
 | Language | C++23, no compiler extensions |
 | Build | CMake ≥ 3.28 (≥ 4.2 for VS2026), presets in `CMakePresets.json`, output in `project/<preset>/` |
-| Targets | Now: Windows x64 (`win64`) through SDL3. Planned: Linux, Xbox One, Xbox Series X\|S |
+| Targets | Now: Windows 64-bit (`win64`) through SDL3. Planned: Linux, Xbox One, Xbox Series X\|S |
 | Graphics API (planned) | Vulkan on Windows/Linux, DX12 on Xbox |
 | Vendored | `vendor/SDL` (static), `vendor/Catch2` (submodules). **Do not edit `vendor/`** |
 | Tests | Catch2 v3 in `tests/`, target `HairlossTest`, run with `ctest` |
@@ -70,7 +70,7 @@ Do not use runtime dispatch, factories or virtual interfaces for platforms. All 
 - Raw compiler macros (`_WIN64`, `__linux__`, `_DEBUG`, ...) are **only** in `platformConfigDefines.h`.
 - Select frameworks and graphics APIs only in `platformConfigDefines.h`.
 - **Platform tag:** a short name for an `OS_`/`HW_` combination. Folder and file names use it.
-  `win64` = `defined(OS_WINDOWS) && defined(HW_X64)`. A new platform adds a tag and its condition.
+  `win64` = `defined(OS_WINDOWS) && defined(HW_64BITS)`. A new platform adds a tag and its condition.
 
 ### 2.2 Abstraction + platform impl (compile-time pimpl)
 Each platform-dependent subsystem has two classes.
@@ -86,13 +86,13 @@ Each platform-dependent subsystem has two classes.
 - **Use the same class name on all platforms.** Only the file and the folder have the tag.
 - Use the same method names and signatures as the abstraction.
 - Put the full `.cpp` body inside the platform guard:
-  `#if defined(OS_WINDOWS) && defined(HW_X64)` ... `#endif	// OS_WINDOWS && HW_X64`.
+  `#if defined(OS_WINDOWS) && defined(HW_64BITS)` ... `#endif	// OS_WINDOWS && HW_64BITS`.
 - Put framework code and framework-typed members inside `#if defined(FW_SDL3)`. Put platform-common
   members outside it.
 
 **Selection** occurs in `<module>Includes.h`. It includes the impl header before the abstraction:
 ```cpp
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 	#include "platform/win64/win64WindowImpl.h"
 #endif
 
@@ -204,7 +204,7 @@ the [platformConfig doc](docs/architecture/platformConfig/index.html#hub).
 
 ### 4.3 Preprocessor
 - Indent directives inside `#if` blocks with a tab. In function bodies, put `#if`/`#endif` at column 0.
-- Each `#endif` that is not trivial names its condition: `#endif	// FW_SDL3`, `#endif	// OS_WINDOWS && HW_X64`.
+- Each `#endif` that is not trivial names its condition: `#endif	// FW_SDL3`, `#endif	// OS_WINDOWS && HW_64BITS`.
 - Regions: `#pragma region UPPER_SNAKE_CASE` ... `#pragma endregion	// UPPER_SNAKE_CASE`.
 
 ### 4.4 Comments

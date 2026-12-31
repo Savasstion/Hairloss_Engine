@@ -1,6 +1,6 @@
 #include "../../appIncludes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 #if defined(FW_SDL3)
 
 #include <SDL3/SDL_main.h>
@@ -188,4 +188,4 @@ void SDL_AppQuit(void* pAppState, SDL_AppResult)
 	SDL_Quit();
 }
 #endif	// FW_SDL3
-#endif	// OS_WINDOWS && HW_X64
+#endif	// OS_WINDOWS && HW_64BITS

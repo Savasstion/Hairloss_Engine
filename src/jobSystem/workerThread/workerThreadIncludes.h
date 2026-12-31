@@ -5,8 +5,8 @@
 #include "workerThreadDefines.h"
 #include "workerThreadTypes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 	#include "platform/win64/win64WorkerThreadImpl.h"
-#endif
+#endif	// OS_WINDOWS && HW_64BITS
 
 #include "workerThread.h"

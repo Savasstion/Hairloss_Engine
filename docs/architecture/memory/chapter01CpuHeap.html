@@ -135,6 +135,7 @@ heap.DeleteSubheap(pLevelHeap);	<span class="c">// pLevelHeap is nullptr after t
 <section id="win64">
 	<div class="wrap">
 		<h2>The win64 impl</h2>
+		<p>The impl selection follows the <a href="../platformConfig/index.html#macros">platform tags</a>.</p>
 		<ul>
 			<li><code>CpuHeapImpl</code> reserves and commits the full capacity at the same time with <code>VirtualAlloc</code> (<code>// TODO : Reserve large, commit on demand</code>).</li>
 			<li>The base always aligns to the allocation granularity (64 KB). <code>m_alignmentInBytes</code> is only a check.</li>

@@ -7,8 +7,8 @@
 #include "appDefines.h"
 #include "appTypes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 	#include "platform/win64/win64App.h"
-#endif
+#endif	// OS_WINDOWS && HW_64BITS
 
 #include "app.h"

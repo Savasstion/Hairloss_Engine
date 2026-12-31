@@ -4,8 +4,8 @@
 #include "windowDefines.h"
 #include "windowTypes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 	#include "platform/win64/win64WindowImpl.h"
-#endif
+#endif	// OS_WINDOWS && HW_64BITS
 
 #include "window.h"

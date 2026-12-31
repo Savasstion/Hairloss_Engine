@@ -1,6 +1,6 @@
 #include "../../windowIncludes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)
+#if defined(OS_WINDOWS) && defined(HW_64BITS)
 
 // Makes an impl with no window. To create the window, call CreateAppWindow().
 WindowImpl::WindowImpl()
@@ -113,4 +113,4 @@ void* WindowImpl::GetNativeWindowHandle() const
 #endif	// FW_SDL3
 }
 
-#endif	// OS_WINDOWS && HW_X64
+#endif	// OS_WINDOWS && HW_64BITS

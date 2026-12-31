@@ -29,7 +29,7 @@
 #include "../logging/loggingIncludes.h"
 #include "../memory/memoryIncludes.h"
 
-#if defined(OS_WINDOWS) && defined(HW_X64)	// Win64
+#if defined(OS_WINDOWS) && defined(HW_64BITS)	// Win64
 	#include "platform/win64/win64PlatformIncludes.h"
 #elif defined(OS_LINUX) && defined(HW_64BITS)
 	#include "platform/linux64/linux64PlatformIncludes.h"

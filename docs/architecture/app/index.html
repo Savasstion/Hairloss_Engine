@@ -133,7 +133,7 @@
 		<p>All <code>App.cpp</code> files can compile on all builds, but only the file for the current platform gets <code>main</code>.</p>
 		<div class="code"><header><span>src/app/platform/win64/win64App.cpp (start of the file)</span><button type="button">Copy</button></header><pre><code><span class="p">#include "../../appIncludes.h"</span>
 
-<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_X64)</span>
+<span class="p">#if defined(OS_WINDOWS) &amp;&amp; defined(HW_64BITS)</span>
 <span class="p">#if defined(FW_SDL3)</span>
 
 <span class="p">#include &lt;SDL3/SDL_main.h&gt;</span></code></pre></div>
